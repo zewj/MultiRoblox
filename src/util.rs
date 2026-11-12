@@ -112,9 +112,38 @@ pub fn parse_launch_target(input: &str) -> Result<LaunchTarget, String> {
     Ok(LaunchTarget { deeplink, label })
 }
 
+/// Short human label for a stored `roblox://` link, without showing server codes.
+pub fn describe_link(link: &str) -> String {
+    let Some(place) = query_value(link, "placeId") else {
+        return "custom link".into();
+    };
+    let kind = if query_value(link, "gameInstanceId").is_some() {
+        " · specific server"
+    } else if query_value(link, "linkCode").is_some() {
+        " · private server"
+    } else {
+        ""
+    };
+    format!("place {place}{kind}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn describes_links_without_leaking_codes() {
+        assert_eq!(describe_link("roblox://placeId=42"), "place 42");
+        assert_eq!(
+            describe_link("roblox://placeId=42&linkCode=987654"),
+            "place 42 · private server"
+        );
+        assert_eq!(
+            describe_link("roblox://placeId=42&gameInstanceId=abc"),
+            "place 42 · specific server"
+        );
+        assert_eq!(describe_link("roblox://foo"), "custom link");
+    }
 
     #[test]
     fn bytes() {

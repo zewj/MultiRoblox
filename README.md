@@ -5,12 +5,8 @@
 <h1 align="center">MultiRoblox</h1>
 
 <p align="center">
-  Run as many Roblox windows as you like, from one small dashboard.<br>
+  Run as many Roblox windows as you like, from one small switchboard.<br>
   Native Windows app, single <code>.exe</code>, no installer, no runtime to install.
-</p>
-
-<p align="center">
-  <img src="docs/dashboard.png" width="860" alt="MultiRoblox dashboard">
 </p>
 
 ## What it does
@@ -19,14 +15,24 @@ Roblox only lets one client run per Windows session: the first instance takes a
 named kernel lock and every later launch just focuses that window. MultiRoblox
 takes that lock first and keeps it for as long as it runs, so every launch opens
 a brand-new window. That is the whole trick, and it is the same one every
-multi-instance tool uses. Around it there is a proper dashboard:
+multi-instance tool uses. Around it there is a window manager built as a
+switchboard: the list of open windows is the main page, with one bar to launch
+and one to join.
 
 - **Launch** the Roblox app with one click, or several instances at once with a
   configurable delay between them.
 - **Join a game** straight from a place ID, a `roblox.com/games/...` link, a
   specific-server link, a private-server link or a raw `roblox://` deep link.
-- **Instances table** with PID, window title, memory, CPU, uptime, and
-  **Focus** / **Close** buttons per instance, plus a two-step **Close all**.
+- **Windows page**: numbered rows with window title, memory, CPU and uptime,
+  **Focus** / **Close** buttons per window, a two-step **Close all**, and a
+  **note** field per window ("alt farm", "trading") that lasts as long as that
+  window does.
+- **Games page**: save places by name, rename them, join in one click, and see
+  the last eight games you joined. The list shows "place 123 · private
+  server", not the code, but the Join box and the Log still contain the full
+  link, so trim them before pasting a log into an issue.
+- **Presets**: named recipes such as "4 windows, 3 s apart, into this game, then
+  tile". Run one from the Presets page or from the chips on the Windows page.
 - **Tile windows**: one click arranges every Roblox window in a grid on your
   monitor.
 - **Optional window numbering**: rename windows to `Roblox #1`, `Roblox #2`, …
@@ -43,14 +49,10 @@ multi-instance tool uses. Around it there is a proper dashboard:
   `RobloxPlayerBeta.exe` in the vanilla and bootstrapper install folders.
 - **Takes over automatically**: if Roblox is already running when you start the
   tool, it waits and grabs the lock the moment the last Roblox window closes.
-- **Activity log** with timestamps, copy and clear.
+- **Activity log** with timestamps and a level word on every line, copy and
+  clear.
 - Only one copy of the tool runs at a time; launching it again just brings the
   existing window to the front.
-
-<p align="center">
-  <img src="docs/instances.png" width="420" alt="Instances tab">
-  <img src="docs/settings.png" width="420" alt="Settings tab">
-</p>
 
 ## Download
 
@@ -59,9 +61,8 @@ multi-instance tool uses. Around it there is a proper dashboard:
   built by GitHub Actions from the tagged source.
 - **Every push**: the `build` workflow uploads `MultiRoblox-windows-x64` as an
   artifact on each run.
-- **Quick start**: `dist/MultiRoblox.exe` in this repository is a
-  cross-compiled build of the current source for people who want to try it
-  without waiting for CI.
+- **Quick start**: `dist/MultiRoblox.exe` is the older v1.0.0 build (before the
+  switchboard redesign). Use a release or a CI artifact for the current UI.
 
 Windows SmartScreen will warn about an unsigned executable the first time; click
 *More info* → *Run anyway*. Some antivirus heuristics dislike programs that
@@ -71,10 +72,10 @@ rather build it yourself.
 ## Usage
 
 1. Close any Roblox window that is already open (or let the tool close them
-   from the status card).
-2. Start `MultiRoblox.exe`. The badge in the header turns green:
-   **Multi-instance active**.
-3. Launch Roblox however you like: the **Launch Roblox** button, the **Join**
+   from the notice at the top of the window).
+2. Start `MultiRoblox.exe`. The lock readout in the top bar turns lime:
+   **Lock held**.
+3. Launch Roblox however you like: the **Launch window** button, the **Join**
    box, the Roblox website, or your bootstrapper. Each launch is a new window.
 4. Leave MultiRoblox running (hidden in the tray is fine). When it exits, the
    lock is released and Roblox goes back to single-instance behaviour.
@@ -82,7 +83,7 @@ rather build it yourself.
 Command line flags:
 
 ```
-MultiRoblox.exe [--minimized] [--tab dashboard|instances|settings|log]
+MultiRoblox.exe [--minimized] [--tab windows|games|presets|settings|log]
 MultiRoblox.exe --doctor
 ```
 
@@ -90,7 +91,10 @@ MultiRoblox.exe --doctor
 client location, `roblox://` handlers, autostart, settings) and opens the
 report in Notepad. Paste that report into an issue if something doesn't work.
 
-Settings live in `%APPDATA%\MultiRoblox\settings.json`.
+Settings, saved games, recents and presets live in
+`%APPDATA%\MultiRoblox\settings.json`. If that file ever fails to parse, it is
+renamed to `settings.json.bad` instead of being overwritten. **Reset options**
+in Settings keeps your games and presets.
 
 ## Building
 
@@ -102,7 +106,7 @@ cargo build --release
 
 The binary is `target/release/MultiRoblox.exe`. On Linux or macOS the same
 command builds a **preview** of the UI with simulated Roblox instances, which
-is how the screenshots above were made and how CI runs the lint and tests.
+is how CI runs the lint and tests.
 
 Cross-compiling from Linux:
 
@@ -130,8 +134,9 @@ cargo test
   handles, and matches top-level windows to processes for titles and focus.
 - Launching runs `RobloxPlayerBeta.exe --app` for a plain instance, or hands a
   `roblox://placeId=…` deep link to the registered protocol handler for joins.
-- The UI is [egui](https://github.com/emilk/egui) with the
-  [Inter](https://rsms.me/inter/) typeface (SIL OFL, see `assets/fonts`).
+- The UI is [egui](https://github.com/emilk/egui) with
+  [IBM Plex](https://www.ibm.com/plex/) Sans and Mono (SIL OFL, see
+  `assets/fonts`). Mono is for the columns that have to line up.
 - Everything Windows-specific is isolated behind `src/platform/`, with a mock
   backend for other platforms.
 

@@ -1,6 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 //! MultiRoblox: hold Roblox's single-instance lock so every launch opens a new window,
-//! and give the user a tidy dashboard to watch and manage those windows.
+//! and give the user a switchboard to watch and manage those windows.
 
 mod app;
 mod doctor;
@@ -17,7 +17,7 @@ use app::{App, StartOptions, Tab};
 const HELP: &str = "MultiRoblox
 
 USAGE:
-    MultiRoblox.exe [--minimized] [--tab dashboard|instances|settings|log]
+    MultiRoblox.exe [--minimized] [--tab windows|games|presets|settings|log]
     MultiRoblox.exe --doctor
 
 OPTIONS:
@@ -72,7 +72,7 @@ fn main() -> eframe::Result {
         .position(|a| a == "--tab")
         .and_then(|i| args.get(i + 1))
         .and_then(|t| Tab::from_arg(t))
-        .unwrap_or(Tab::Dashboard);
+        .unwrap_or(Tab::Windows);
 
     // Only one copy of the tool should hold the lock; a second launch just raises the first.
     if !platform::claim_tool_instance() {

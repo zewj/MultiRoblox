@@ -14,7 +14,6 @@ pub struct Instance {
     /// Stable "#n" number, reused only after an instance exits.
     pub ordinal: u32,
     pub title: String,
-    pub path: String,
     pub memory: u64,
     /// Percent of the whole machine (all cores).
     pub cpu: f32,
@@ -246,7 +245,6 @@ fn worker(ctx: egui::Context, shared: Arc<Mutex<Shared>>, poke_rx: Receiver<()>)
                 pid: p.pid,
                 ordinal,
                 title: p.title.clone(),
-                path: p.path.clone(),
                 memory: p.memory,
                 cpu,
                 uptime,
