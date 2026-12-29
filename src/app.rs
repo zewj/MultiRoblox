@@ -1,7 +1,7 @@
 //! The window: bar, rail, page, drawer and dialogs around the current state, and the shortcuts.
 
 use crate::motion::SPRING_LAYOUT;
-use crate::state::{Modal, Page, Ui};
+use crate::state::{Drawer, Modal, Page, Ui};
 use crate::theme::{FONT_FAMILIES, FONTS, theme};
 use crate::views::{
     CLIENT_SEARCH, LOG_SEARCH, Room, confirm, diagnostics, drawer, error_inspector, inspector,
@@ -111,9 +111,10 @@ pub fn on_key(s: &mut Ui, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// Goes to the page's search field, or to the client table's when the page has none.
+/// Goes to the page's search field, or to the client table's when the page has none. A drawer at
+/// full height covers the page.
 fn find(s: &mut Ui, tx: &mut Tx) {
-    let field = if s.page == Page::Diagnostics {
+    let field = if s.page == Page::Diagnostics || s.drawer == Drawer::Full {
         LOG_SEARCH
     } else {
         s.show(Page::Instances);

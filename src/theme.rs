@@ -4,7 +4,7 @@ use crate::config::Density;
 use crate::instance::InstanceState;
 use rune::tok::TextStyle;
 use rune::{Color, Shadow};
-use rune_kit::{Kit, PaletteFocus, PaletteSeed, SwitchLook};
+use rune_kit::{CheckboxColors, FieldMetrics, Kit, PaletteFocus, PaletteSeed, SwitchLook};
 use std::sync::OnceLock;
 
 /// Bundled so the window looks the same on every system.
@@ -273,6 +273,18 @@ fn kit(tokens: &Colors, radius: &Radii) -> Kit {
         track_border: 1.0,
         track_border_off: tokens.border_control,
         ..SwitchLook::flat(&kit)
+    });
+    kit.metrics.checkbox = Some(CheckboxColors {
+        fill: tokens.accent,
+        border: tokens.accent,
+        mark: tokens.on_accent,
+        ..CheckboxColors::kit(&kit)
+    });
+    // Its outer edge lies where the resting one does, so a field doesn't shrink when it gets focus.
+    kit.metrics.field = Some(FieldMetrics {
+        focus_width: 2.0,
+        focus_offset: -1.0,
+        ..FieldMetrics::kit(&kit)
     });
 
     kit.ring = Some(|c| c.border_strong);

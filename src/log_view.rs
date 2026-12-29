@@ -5,8 +5,13 @@ use crate::logging::{CAPACITY, LogLine, Severity};
 use rune::TextEdit;
 use std::collections::{HashSet, VecDeque};
 
+/// How the time of a line is written.
+pub const TIME: &str = "%H:%M:%S%.3f";
+
 pub struct LogView {
     lines: VecDeque<LogLine>,
+    /// How many of them have each severity, in the order of `Severity::ALL`.
+    counts: [usize; Severity::ALL.len()],
     /// Indices into `lines` that pass the filters, oldest first.
     shown: Vec<usize>,
     /// Goes up whenever `shown` changes, so lists know when to look again.
@@ -15,7 +20,7 @@ pub struct LogView {
     /// Only lines about the checked clients.
     pub checked_only: bool,
     pub search: TextEdit,
-    /// Keep the newest line in view.
+    /// The list stands at its newest line and stays there as more arrive.
     pub follow: bool,
 }
 
@@ -23,6 +28,7 @@ impl Default for LogView {
     fn default() -> Self {
         Self {
             lines: VecDeque::new(),
+            counts: [0; Severity::ALL.len()],
             shown: Vec::new(),
             version: 0,
             hidden: Vec::new(),
@@ -38,6 +44,10 @@ impl LogView {
         self.lines.extend(lines);
         let extra = self.lines.len().saturating_sub(CAPACITY);
         self.lines.drain(..extra);
+        self.counts = Severity::ALL.map(|severity| {
+            let matching = self.lines.iter().filter(|line| line.severity == severity);
+            matching.count()
+        });
         self.update(checked);
     }
 
@@ -73,6 +83,10 @@ impl LogView {
         self.version
     }
 
+    pub fn len(&self) -> usize {
+        self.lines.len()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty()
     }
@@ -81,20 +95,8 @@ impl LogView {
         self.lines.back()
     }
 
-    /// The newest warning or error, or else the newest line.
-    pub fn last_notable(&self) -> Option<&LogLine> {
-        self.lines
-            .iter()
-            .rev()
-            .find(|line| line.severity != Severity::Info)
-            .or(self.lines.back())
-    }
-
     pub fn count(&self, severity: Severity) -> usize {
-        self.lines
-            .iter()
-            .filter(|line| line.severity == severity)
-            .count()
+        self.counts[severity as usize]
     }
 
     pub fn shows(&self, severity: Severity) -> bool {
@@ -110,9 +112,18 @@ impl LogView {
         self.update(checked);
     }
 
+    /// Takes every filter off.
+    pub fn show_all(&mut self) {
+        self.hidden.clear();
+        self.checked_only = false;
+        self.search = TextEdit::default();
+        self.update(&HashSet::new());
+    }
+
     /// Empties the list. The worker keeps its own copy for diagnostic reports.
     pub fn clear(&mut self) {
         self.lines.clear();
+        self.counts = Default::default();
         self.shown.clear();
         self.version += 1;
     }
@@ -123,7 +134,7 @@ impl LogView {
         for line in (0..self.shown.len()).filter_map(|i| self.shown(i)) {
             text.push_str(&format!(
                 "{} {:5} {}\r\n",
-                line.at.format("%H:%M:%S%.3f"),
+                line.at.format(TIME),
                 line.severity.label(),
                 line.text
             ));
@@ -196,13 +207,26 @@ mod tests {
     }
 
     #[test]
-    fn the_last_problem_outranks_newer_chatter() {
+    fn counts_cover_every_line_whatever_the_filters_hide() {
         let mut log = log();
-        assert_eq!(log.last().map(|line| line.seq), Some(4));
-        assert_eq!(log.last_notable().map(|line| line.seq), Some(3));
-        assert_eq!(log.count(Severity::Error), 1);
+        log.toggle(Severity::Error, &HashSet::new());
+        assert_eq!(Severity::ALL.map(|severity| log.count(severity)), [3, 0, 1]);
         log.clear();
-        assert!(log.is_empty() && log.last_notable().is_none());
+        assert_eq!(Severity::ALL.map(|severity| log.count(severity)), [0; 3]);
+        assert!(log.is_empty() && log.last().is_none());
+    }
+
+    #[test]
+    fn taking_the_filters_off_shows_every_line() {
+        let mut log = log();
+        log.toggle(Severity::Info, &HashSet::new());
+        log.checked_only = true;
+        log.search = TextEdit::new("nothing says this");
+        log.update(&HashSet::from([1]));
+        assert_eq!(shown(&log), [0; 0]);
+        log.show_all();
+        assert_eq!(shown(&log), [1, 2, 3, 4]);
+        assert!(log.shows(Severity::Info) && !log.checked_only);
     }
 
     #[test]
@@ -213,6 +237,7 @@ mod tests {
             .collect();
         log.add(many, &HashSet::new());
         assert_eq!(log.shown_len(), CAPACITY);
+        assert_eq!(log.count(Severity::Info), CAPACITY);
         assert_eq!(log.shown(0).map(|line| line.seq), Some(50));
     }
 }

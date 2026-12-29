@@ -244,7 +244,8 @@ pub fn choices(
                 text(count.to_string())
                     .font(t.ty.small_number)
                     .color(ink)
-                    .motion(SPRING_SNAP),
+                    .motion(SPRING_SNAP)
+                    .a11y_hidden(),
             );
         }
     }

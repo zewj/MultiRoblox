@@ -1024,11 +1024,15 @@ fn settings_that_couldnt_be_saved_can_be_sent_again() {
     rig.mock().save_error = Some(os(Action::SaveSettings, 112));
     rig.configure(|config| config.rules.stagger_ms = 500);
     rig.run(secs(1));
-    assert_eq!(rig.errors()[0].recovery, Some(Recovery::SaveSettings));
+    let error = rig.errors().remove(0);
+    assert_eq!(error.recovery, Some(Recovery::SaveSettings));
+    let audited = |rig: &Rig| rig.engine.audit.clone().and_then(|audit| audit.last_error);
+    assert_eq!(audited(&rig), Some(error));
     rig.mock().save_error = None;
     rig.configure(|_| {});
     rig.run(secs(1));
     assert_eq!(rig.mock().saved.len(), 1);
+    assert_eq!(audited(&rig), None);
 }
 
 #[test]

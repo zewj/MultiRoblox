@@ -301,10 +301,15 @@ impl Config {
             {
                 profile.link = None;
             }
-            for text in [&mut profile.args, &mut profile.notes] {
+            for text in [&mut profile.alias, &mut profile.args, &mut profile.notes] {
                 if redact::login_secret(text).is_some() {
                     text.clear();
                 }
+            }
+            let is_safe = |tag: &String| redact::login_secret(tag).is_none();
+            profile.tags.retain(is_safe);
+            if profile.alias.trim().is_empty() {
+                profile.alias = "Unnamed profile".into();
             }
         }
         // Ids are how the interface tells profiles apart, so they must be unique.
@@ -779,7 +784,8 @@ mod tests {
                 "schema_version": 2,
                 "profiles": [
                     {"id": 1, "alias": "a", "windows": 500, "stagger_ms": 999999},
-                    {"id": 1, "alias": "b", "windows": 0, "notes": "password=hunter2"}
+                    {"id": 1, "alias": "password=hunter2", "windows": 0,
+                     "notes": "password=hunter2", "tags": ["alt", "password=hunter2"]}
                 ],
                 "rules": {
                     "stagger_ms": 999999, "max_concurrent": 0, "stop_timeout_ms": 999999,
@@ -793,6 +799,8 @@ mod tests {
         assert_eq!(config.profiles[0].stagger_ms, Some(MAX_STAGGER_MS));
         assert_eq!(config.profiles[1].windows, 1);
         assert_eq!(config.profiles[1].notes, "");
+        assert_eq!(config.profiles[1].alias, "Unnamed profile");
+        assert_eq!(config.profiles[1].tags, ["alt"]);
         assert_ne!(config.profiles[0].id, config.profiles[1].id);
         assert_eq!(config.rules.stagger_ms, MAX_STAGGER_MS);
         assert_eq!(config.rules.max_concurrent, 1);

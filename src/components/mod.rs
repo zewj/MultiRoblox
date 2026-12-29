@@ -4,6 +4,7 @@ pub mod badge;
 pub mod button;
 pub mod form;
 pub mod icons;
+pub mod log_list;
 pub mod modal;
 pub mod panel;
 

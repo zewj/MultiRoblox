@@ -6,7 +6,7 @@ use crate::components::panel;
 use crate::motion;
 use crate::state::Ui;
 use crate::theme::theme;
-use rune::{El, Shadow, col, el, row, text};
+use rune::{El, ScrollSpec, Shadow, col, el, row, text};
 
 pub struct Dialog {
     pub key: &'static str,
@@ -47,14 +47,24 @@ impl Dialog {
                     .small()
                     .on_press(|s, _| s.modal = None),
             );
-        let body = panel::scrolling(
-            "dialog-body",
+        // As tall as its content, until the panel can't grow any further.
+        let body = t.kit.scroll_bar(
             col()
+                .key("dialog-body")
                 .w_full()
-                .px(t.space.lg)
-                .pb(t.space.lg)
-                .gap(t.space.md)
-                .children(self.body),
+                .min_h(0.0)
+                .shrink()
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(
+                    col()
+                        .w_full()
+                        .px(t.space.lg)
+                        .pb(t.space.lg)
+                        .gap(t.space.md)
+                        .children(self.body),
+                ),
         );
         let footer = (!self.buttons.is_empty()).then(|| {
             col().w_full().child(panel::divider()).child(

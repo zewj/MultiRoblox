@@ -605,7 +605,10 @@ impl<B: Backend> Engine<B> {
             return;
         }
         match self.backend.save_config(&self.config) {
-            Ok(()) => self.unsaved = false,
+            Ok(()) => {
+                self.unsaved = false;
+                self.solved(Recovery::SaveSettings);
+            }
             Err(error) => self.fail(None, error.info(Some(Recovery::SaveSettings))),
         }
     }
@@ -617,6 +620,7 @@ impl<B: Backend> Engine<B> {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 info!("Saved the diagnostic bundle as {name}");
                 self.notify(Notice::Done(format!("Saved {name}")));
+                self.solved(Recovery::ExportAgain);
             }
             Err(error) => self.fail(None, error.info(Some(Recovery::ExportAgain))),
         }
@@ -638,7 +642,25 @@ impl<B: Backend> Engine<B> {
             error!("{}", details(&info));
         }
         self.last_error = Some(info.clone());
+        self.share_audit();
         info
+    }
+
+    /// Forgets the last error if this is what it asked for.
+    fn solved(&mut self, by: Recovery) {
+        let asked = |error: &mut ErrorInfo| error.recovery == Some(by);
+        if self.last_error.take_if(asked).is_some() {
+            self.share_audit();
+        }
+    }
+
+    /// The last scan's audit with the error of now.
+    fn share_audit(&mut self) {
+        if let Some(audit) = &mut self.audit {
+            audit.last_error.clone_from(&self.last_error);
+            let audit = audit.clone();
+            self.emit(UiEvent::Audit(Box::new(audit)));
+        }
     }
 
     fn notify(&mut self, notice: Notice) {

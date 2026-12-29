@@ -93,6 +93,7 @@ impl<B: Backend> Engine<B> {
         match found {
             Ok(found) => {
                 self.scan_error = None;
+                self.solved(Recovery::Refresh);
                 self.reconcile(found);
             }
             // The same failure every second is worth one notice.
@@ -111,15 +112,14 @@ impl<B: Backend> Engine<B> {
             let rows = self.rows.iter().filter(|row| row.adopted == adopted);
             rows.filter_map(Row::pid).collect()
         };
-        let audit = Audit {
+        self.audit = Some(Audit {
             scanned_at: Local::now(),
             scan_took,
             launched: pids(false),
             adopted: pids(true),
-            last_error: self.last_error.clone(),
-        };
-        self.audit = Some(audit.clone());
-        self.emit(UiEvent::Audit(Box::new(audit)));
+            last_error: None,
+        });
+        self.share_audit();
     }
 
     /// Scans no later than this, even while paused.
