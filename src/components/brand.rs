@@ -1,19 +1,18 @@
-//! The app's mark, after `assets/icon.png`: three windows, each one in front of the last.
+//! The app's mark, the same picture as its Windows icon.
 
-use crate::theme::MARK;
-use rune::{Color, El, el};
+use rune::{El, ImageLimits, Pixels, el, raster_rgba_contain};
+use std::sync::LazyLock;
 
-/// `size` is its width. The proportions are measured on the icon.
+/// Large enough for the top bar on a screen at 400%.
+const SIDE: u32 = 96;
+
+static MARK: LazyLock<Pixels> = LazyLock::new(|| {
+    let png = include_bytes!("../../assets/icon.png");
+    let (width, height, rgba) = raster_rgba_contain(png, SIDE, SIDE, ImageLimits::default())
+        .expect("the embedded icon is a valid PNG");
+    Pixels::from_rgba(width, height, rgba)
+});
+
 pub fn mark(size: f32) -> El {
-    let (width, height, bar) = (size * 0.76, size * 0.61, size * 0.15);
-    let windows = MARK.iter().zip([0.0, 0.12, 0.24]).map(|(colors, step)| {
-        let [title, top, bottom] = colors.map(Color::srgb);
-        el().absolute(size * step, size * step * 1.4)
-            .size(width, height)
-            .radius(size * 0.1)
-            .clip_rounded(size * 0.1)
-            .gradient(top, bottom)
-            .child(el().absolute(0.0, 0.0).size(width, bar).fill(title))
-    });
-    el().size(size, size * 0.95).a11y_hidden().children(windows)
+    el().size(size, size).pixels(&MARK).a11y_hidden()
 }

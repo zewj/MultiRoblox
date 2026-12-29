@@ -26,13 +26,6 @@ const MUTEX: u32 = 0x38BDF8;
 const ACCENT: u32 = 0x4F7CFF;
 const ACCENT_LIGHT: u32 = 0x6690FF;
 
-/// The windows in the app's mark: title bar, then the top and bottom of the page under it.
-pub const MARK: [[u32; 3]; 3] = [
-    [0x553FB9, 0x6A55FF, 0x7857FF],
-    [0x6C47B9, 0x855EFF, 0x9763FF],
-    [0xB95B53, 0xFF727B, 0xFF9260],
-];
-
 /// What a colour says. It never says it alone: words or an icon go with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
