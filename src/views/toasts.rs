@@ -19,7 +19,7 @@ const ROOM_ABOVE_DRAWER: f32 = 760.0;
 const TOP_BAR: f32 = 52.0;
 /// An error whose headline takes two lines, and what its cause adds.
 const MESSAGE: f32 = 105.0;
-const CAUSE: f32 = 50.0;
+const CAUSE: f32 = 66.0;
 
 struct Look {
     role: &'static str,
@@ -139,7 +139,7 @@ fn failure(id: ToastId, error: &ErrorInfo, causes: bool) -> El {
                 .font(t.ty.small)
                 .color(t.c.text_secondary)
                 .wrap()
-                .max_lines(3)
+                .max_lines(4)
                 .pt(2.0)
         }))
         .child(

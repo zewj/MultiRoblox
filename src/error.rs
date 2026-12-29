@@ -114,7 +114,7 @@ impl BackendError {
                 _ => "The drive or folder didn't accept the request. The code says why.",
             },
             BackendError::LockHeldByRoblox => {
-                "Roblox was open while MultiRoblox didn't have the lock, and that window closes itself when another one starts. Close every Roblox window, and MultiRoblox takes the lock by itself."
+                "Roblox was open while MultiRoblox didn't have the lock, and another launch would close it. Close every Roblox window, and MultiRoblox takes the lock by itself."
             }
             BackendError::LockHeldElsewhere => {
                 "This is probably a second multi-instance tool. Close it and MultiRoblox takes the lock by itself."
@@ -258,6 +258,7 @@ mod tests {
             BackendError::WindowGone,
             BackendError::FocusRefused,
             BackendError::ClientMissing,
+            BackendError::ProfilePlayerMissing,
             BackendError::ClosedEarly { code: None },
             BackendError::NoWindow { seconds: 60 },
             BackendError::StillRunning,
@@ -267,6 +268,8 @@ mod tests {
             let info = error.info(None);
             assert!(!info.summary.is_empty() && !info.summary.contains("Win32"));
             assert!(info.cause.ends_with('.'), "{}", info.cause);
+            // A message shows four lines of it.
+            assert!(info.cause.len() <= 165, "{}", info.cause);
             assert!(!info.code.is_empty());
         }
     }
