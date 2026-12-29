@@ -1,5 +1,6 @@
-//! Small formatting and parsing helpers shared by the UI and the monitor.
+//! Small formatting and parsing helpers.
 
+use crate::redact;
 use std::time::Duration;
 
 /// Human readable byte count ("1.24 GB", "512 MB").
@@ -31,56 +32,44 @@ pub fn fmt_duration(d: Duration) -> String {
     }
 }
 
-/// What the "Join" box resolved the user's input into.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LaunchTarget {
-    /// A `roblox://` deep link ready to hand to the Roblox client.
-    pub deeplink: String,
-    /// Short description for logs and toasts.
-    pub label: String,
+/// "1 window", "3 windows".
+pub fn count(n: usize, one: &str) -> String {
+    let s = if n == 1 { "" } else { "s" };
+    format!("{n} {one}{s}")
 }
 
 fn digits_after<'a>(hay: &'a str, needle: &str) -> Option<&'a str> {
     let lower = hay.to_ascii_lowercase();
-    let idx = lower.find(&needle.to_ascii_lowercase())? + needle.len();
-    let rest = &hay[idx..];
+    let start = lower.find(&needle.to_ascii_lowercase())? + needle.len();
+    let rest = &hay[start..];
     let end = rest
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(rest.len());
-    if end == 0 {
-        None
-    } else {
-        Some(&rest[..end])
-    }
+    (end > 0).then(|| &rest[..end])
 }
 
 fn query_value<'a>(hay: &'a str, key: &str) -> Option<&'a str> {
     let lower = hay.to_ascii_lowercase();
-    let pat = format!("{}=", key.to_ascii_lowercase());
-    let idx = lower.find(&pat)? + pat.len();
-    let rest = &hay[idx..];
+    let pattern = format!("{}=", key.to_ascii_lowercase());
+    let start = lower.find(&pattern)? + pattern.len();
+    let rest = &hay[start..];
     let end = rest
-        .find(|c: char| c == '&' || c == '#' || c == '/' || c.is_whitespace())
+        .find(|c: char| matches!(c, '&' | '#' | '/') || c.is_whitespace())
         .unwrap_or(rest.len());
-    if end == 0 {
-        None
-    } else {
-        Some(&rest[..end])
-    }
+    (end > 0).then(|| &rest[..end])
 }
 
-/// Turn a place ID, a roblox.com link or a raw deep link into something launchable.
-pub fn parse_launch_target(input: &str) -> Result<LaunchTarget, String> {
+/// Turns a place ID, a roblox.com link or a `roblox://` link into something launchable.
+pub fn parse_link(input: &str) -> Result<String, String> {
     let raw = input.trim();
     if raw.is_empty() {
-        return Err("Enter a place ID or a Roblox game link first.".into());
+        return Err("Enter a place ID or a Roblox game link.".into());
     }
-    let lower = raw.to_ascii_lowercase();
-    if lower.starts_with("roblox://") || lower.starts_with("roblox-player:") {
-        return Ok(LaunchTarget {
-            deeplink: raw.to_string(),
-            label: "custom deep link".into(),
-        });
+    if let Some(why) = redact::login_secret(raw) {
+        return Err(why.into());
+    }
+    if raw.to_ascii_lowercase().starts_with("roblox://") {
+        return Ok(raw.to_owned());
     }
 
     let place = if raw.chars().all(|c| c.is_ascii_digit()) {
@@ -91,40 +80,61 @@ pub fn parse_launch_target(input: &str) -> Result<LaunchTarget, String> {
             .or_else(|| digits_after(raw, "placeid/"))
     };
     let Some(place) = place else {
-        return Err("Couldn't find a place ID in that. Paste a roblox.com/games/... link or the numeric ID.".into());
+        return Err(
+            "No place ID in that. Paste a roblox.com/games link or just the number.".into(),
+        );
     };
     let place: u64 = place
         .parse()
-        .map_err(|_| "That place ID is too long to be valid.".to_string())?;
+        .map_err(|_| "That place ID is too long.".to_owned())?;
     if place == 0 {
         return Err("A place ID can't be zero.".into());
     }
 
-    let mut deeplink = format!("roblox://placeId={place}");
-    let mut label = format!("place {place}");
-    if let Some(job) = query_value(raw, "gameInstanceId") {
-        deeplink.push_str(&format!("&gameInstanceId={job}"));
-        label.push_str(" (specific server)");
+    let mut link = format!("roblox://placeId={place}");
+    if let Some(server) = query_value(raw, "gameInstanceId") {
+        link.push_str(&format!("&gameInstanceId={server}"));
     } else if let Some(code) = query_value(raw, "privateServerLinkCode") {
-        deeplink.push_str(&format!("&linkCode={code}"));
-        label.push_str(" (private server)");
+        link.push_str(&format!("&linkCode={code}"));
     }
-    Ok(LaunchTarget { deeplink, label })
+    Ok(link)
 }
 
-/// Short human label for a stored `roblox://` link, without showing server codes.
+/// Names a stored `roblox://` link without showing its server code.
 pub fn describe_link(link: &str) -> String {
     let Some(place) = query_value(link, "placeId") else {
         return "custom link".into();
     };
-    let kind = if query_value(link, "gameInstanceId").is_some() {
+    let server = if query_value(link, "gameInstanceId").is_some() {
         " · specific server"
     } else if query_value(link, "linkCode").is_some() {
         " · private server"
     } else {
         ""
     };
-    format!("place {place}{kind}")
+    format!("place {place}{server}")
+}
+
+/// Splits extra launch arguments. Quotes keep spaces together.
+pub fn split_args(text: &str) -> Result<Vec<String>, String> {
+    let mut args = Vec::new();
+    let mut current: Option<String> = None;
+    let mut quoted = false;
+    for c in text.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                current.get_or_insert_default();
+            }
+            c if c.is_whitespace() && !quoted => args.extend(current.take()),
+            c => current.get_or_insert_default().push(c),
+        }
+    }
+    if quoted {
+        return Err("A quote is missing its closing quote.".into());
+    }
+    args.extend(current);
+    Ok(args)
 }
 
 #[cfg(test)]
@@ -159,51 +169,50 @@ mod tests {
         assert_eq!(fmt_duration(Duration::from_secs(185)), "3m 05s");
         assert_eq!(fmt_duration(Duration::from_secs(8040)), "2h 14m");
         assert_eq!(fmt_duration(Duration::from_secs(97_200)), "1d 03h");
+        assert_eq!(
+            (count(1, "window"), count(0, "window")),
+            ("1 window".into(), "0 windows".into())
+        );
     }
 
     #[test]
-    fn parses_plain_id() {
-        let t = parse_launch_target(" 920587237 ").unwrap();
-        assert_eq!(t.deeplink, "roblox://placeId=920587237");
+    fn parses_ids_and_links() {
+        for (input, link) in [
+            (" 920587237 ", "roblox://placeId=920587237"),
+            (
+                "https://www.roblox.com/games/2753915549/Blox-Fruits?refPageId=abc",
+                "roblox://placeId=2753915549",
+            ),
+            (
+                "https://www.roblox.com/games/start?placeId=1234&gameInstanceId=5e1d-77aa",
+                "roblox://placeId=1234&gameInstanceId=5e1d-77aa",
+            ),
+            (
+                "https://www.roblox.com/games/1234/Name?privateServerLinkCode=987654",
+                "roblox://placeId=1234&linkCode=987654",
+            ),
+            ("roblox://placeId=1&foo=bar", "roblox://placeId=1&foo=bar"),
+        ] {
+            assert_eq!(parse_link(input).as_deref(), Ok(link));
+        }
     }
 
     #[test]
-    fn parses_game_url() {
-        let t = parse_launch_target(
-            "https://www.roblox.com/games/2753915549/Blox-Fruits?refPageId=abc",
-        )
-        .unwrap();
-        assert_eq!(t.deeplink, "roblox://placeId=2753915549");
+    fn rejects_junk_and_login_links() {
+        for input in ["", "hello", "0", "99999999999999999999999"] {
+            assert!(parse_link(input).is_err(), "{input}");
+        }
+        let refused = parse_link("roblox-player:1+launchmode:play+gameinfo:SECRET").unwrap_err();
+        assert!(refused.contains("login ticket") && !refused.contains("SECRET"));
     }
 
     #[test]
-    fn parses_server_url() {
-        let t = parse_launch_target(
-            "https://www.roblox.com/games/start?placeId=1234&gameInstanceId=5e1d-77aa",
-        )
-        .unwrap();
-        assert_eq!(t.deeplink, "roblox://placeId=1234&gameInstanceId=5e1d-77aa");
-    }
-
-    #[test]
-    fn parses_private_server() {
-        let t = parse_launch_target(
-            "https://www.roblox.com/games/1234/Name?privateServerLinkCode=987654",
-        )
-        .unwrap();
-        assert_eq!(t.deeplink, "roblox://placeId=1234&linkCode=987654");
-    }
-
-    #[test]
-    fn passes_deeplinks_through() {
-        let t = parse_launch_target("roblox://placeId=1&foo=bar").unwrap();
-        assert_eq!(t.deeplink, "roblox://placeId=1&foo=bar");
-    }
-
-    #[test]
-    fn rejects_junk() {
-        assert!(parse_launch_target("").is_err());
-        assert!(parse_launch_target("hello").is_err());
-        assert!(parse_launch_target("0").is_err());
+    fn splits_arguments_like_a_shell() {
+        assert_eq!(split_args("").unwrap(), Vec::<String>::new());
+        assert_eq!(
+            split_args(r#"  --fps 60 --name "Second screen" "" "#).unwrap(),
+            ["--fps", "60", "--name", "Second screen", ""]
+        );
+        assert!(split_args(r#"--name "oops"#).is_err());
     }
 }
