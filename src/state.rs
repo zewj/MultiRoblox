@@ -171,8 +171,16 @@ impl Ui {
     pub fn apply(&mut self, event: UiEvent, now: f64) -> bool {
         match event {
             UiEvent::Elevated(elevated) => changed(&mut self.elevated, Some(elevated)),
-            UiEvent::Player(player) => changed(&mut self.player, Some(player)),
-            UiEvent::Snapshot(snapshot) => self.take_snapshot(*snapshot),
+            UiEvent::Player(player) => {
+                let redraw = changed(&mut self.player, Some(player));
+                self.settle_toasts(now);
+                redraw
+            }
+            UiEvent::Snapshot(snapshot) => {
+                let redraw = self.take_snapshot(*snapshot);
+                self.settle_toasts(now);
+                redraw
+            }
             UiEvent::Audit(audit) => {
                 self.audit = Some(*audit);
                 // It changes with every scan, and only one page shows it.
@@ -489,8 +497,39 @@ impl Ui {
 
     // Errors.
 
+    /// Whether the trouble behind an error has ended by itself. Its button must not work any more
+    /// then: launching a client again that runs by now would close it.
+    pub fn is_settled(&self, recovery: Recovery) -> bool {
+        let client = |id, still: fn(&InstanceState) -> bool| {
+            self.rows.get(id).is_some_and(|row| still(&row.view.state))
+        };
+        match recovery {
+            Recovery::Relaunch(id) => !client(id, InstanceState::is_finished),
+            Recovery::Stop(id) => !client(id, InstanceState::can_stop),
+            Recovery::TakeLock => matches!(self.lock, LockStatus::Held { .. }),
+            Recovery::ChoosePlayer => matches!(
+                self.player,
+                Some(PlayerStatus::Chosen(_) | PlayerStatus::Found(_) | PlayerStatus::HandlerOnly)
+            ),
+            Recovery::SaveSettings
+            | Recovery::Refresh
+            | Recovery::OpenLogs
+            | Recovery::OpenProfiles
+            | Recovery::ExportAgain => false,
+        }
+    }
+
+    fn settle_toasts(&mut self, now: f64) {
+        let mut toasts = std::mem::take(&mut self.toasts);
+        toasts.settle(|recovery| self.is_settled(recovery), now);
+        self.toasts = toasts;
+    }
+
     pub fn recover(&mut self, recovery: Recovery, tx: &mut Tx) {
         self.toasts.resolve(recovery);
+        if self.is_settled(recovery) {
+            return;
+        }
         match recovery {
             Recovery::Relaunch(id) => self.restart(vec![id], tx),
             Recovery::Stop(id) => self.stop(vec![id], tx),
@@ -499,6 +538,7 @@ impl Ui {
             Recovery::Refresh => self.refresh(tx),
             Recovery::OpenLogs => self.page = Page::Diagnostics,
             Recovery::ChoosePlayer => self.choose_player(tx),
+            Recovery::OpenProfiles => self.page = Page::Profiles,
             Recovery::ExportAgain => self.export(tx),
         }
     }
@@ -547,6 +587,7 @@ pub fn recovery_label(recovery: Recovery) -> &'static str {
         Recovery::Refresh => "Refresh",
         Recovery::OpenLogs => "Open logs",
         Recovery::ChoosePlayer => "Choose player",
+        Recovery::OpenProfiles => "Open profiles",
         Recovery::ExportAgain => "Export again",
     }
 }
@@ -778,11 +819,34 @@ mod tests {
     }
 
     #[test]
+    fn an_error_leaves_once_its_trouble_is_over() {
+        let (mut s, end) = ui();
+        s.apply(snapshot(vec![client(1, InstanceState::Idle)]), 0.0);
+        let failed = BackendError::ClosedEarly { code: None }.info(Some(Recovery::Relaunch(1)));
+        s.apply(UiEvent::Notice(Notice::Error(failed)), 0.0);
+        assert!(!s.toasts.expire(100.0), "it still needs someone");
+        s.apply(snapshot(vec![client(1, InstanceState::Queued)]), 100.0);
+        assert!(s.toasts.expire(100.0) && s.toasts.list().is_empty());
+        s.recover(Recovery::Relaunch(1), &mut Tx::at(100.0));
+        assert!(
+            sent(&end).is_empty(),
+            "a late press must not close it again"
+        );
+    }
+
+    #[test]
     fn every_recovery_does_something() {
         let (mut s, end) = ui();
+        s.apply(
+            snapshot(vec![
+                client(2, InstanceState::Idle),
+                client(3, InstanceState::Running),
+            ]),
+            0.0,
+        );
         let tx = &mut Tx::at(0.0);
         for (recovery, command) in [
-            (Recovery::Relaunch(3), UiCommand::Restart(vec![3])),
+            (Recovery::Relaunch(2), UiCommand::Restart(vec![2])),
             (Recovery::Stop(3), UiCommand::Stop(vec![3])),
             (Recovery::TakeLock, UiCommand::SetLock(true)),
             (Recovery::Refresh, UiCommand::Refresh),
@@ -795,6 +859,8 @@ mod tests {
         assert!(matches!(sent(&end)[..], [UiCommand::Configure(_)]));
         s.recover(Recovery::OpenLogs, tx);
         assert_eq!(s.page, Page::Diagnostics);
+        s.recover(Recovery::OpenProfiles, tx);
+        assert_eq!(s.page, Page::Profiles);
         let error = BackendError::ProcessGone.info(Some(Recovery::Refresh));
         s.apply(UiEvent::Notice(Notice::Error(error)), 0.0);
         assert_eq!(s.toasts.list().len(), 1);

@@ -218,7 +218,7 @@ mod tests {
     use crate::config::Config;
     use crate::error::{BackendError, Recovery};
     use crate::instance::InstanceId;
-    use crate::scenes::SCENES;
+    use crate::scenes::{SCENES, instances_populated};
     use crate::state::Page;
     use crate::worker::{WorkerEnd, channel};
     use rune::{AppSpec, Cx, Env, Key, Runtime, el};
@@ -388,13 +388,14 @@ mod tests {
 
     #[test]
     fn an_error_is_settled_from_its_message() {
-        let (mut rt, end) = open(WIDE, |_| {});
-        for id in 1..=3 {
-            tell(&end, failed(id));
+        let (mut rt, end) = open(WIDE, instances_populated);
+        let stuck = BackendError::StillRunning.info(Some(Recovery::Stop(1)));
+        for notice in [failed(5), failed(6), Notice::Error(stuck)] {
+            tell(&end, notice);
         }
         settle(&mut rt);
         click(&mut rt, "toast-1-recover");
-        assert_eq!(sent(&end), [UiCommand::Restart(vec![1])]);
+        assert_eq!(sent(&end), [UiCommand::Restart(vec![5])]);
         assert!(!shows(&rt, "toast-1"));
         click(&mut rt, "toast-2-dismiss");
         assert!(!shows(&rt, "toast-2"));

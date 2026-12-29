@@ -1,18 +1,17 @@
-//! The client table: header, rows, quick actions, and the bar for the checked ones.
+//! The client table: header, rows, and the bar for the checked ones.
 
-use super::Room;
+use super::{Room, client_actions};
 use crate::backend::InstanceView;
 use crate::components::{Button, badge, icons, panel};
-use crate::error::Recovery;
 use crate::instance::{InstanceId, InstanceState};
 use crate::motion::{self, SPRING_LAYOUT, SPRING_SNAP};
 use crate::rows::{Ending, Filter, Row, SortKey, UNKNOWN};
-use crate::state::{Ui, recovery_label};
+use crate::state::Ui;
 use crate::theme::{row_height, theme};
 use crate::util;
 use rune::{
-    Color, Cursor, El, GrowthSpec, Icon, Key, KeyEvent, LiveRegion, SpringPair, Transition, Tx,
-    col, el, icon, row, text,
+    Color, Cursor, El, GrowthSpec, Key, KeyEvent, LiveRegion, SpringPair, Transition, Tx, col, el,
+    icon, row, text,
 };
 use rune_kit::{Checkbox, Skeleton, over};
 use std::f32::consts::PI;
@@ -324,7 +323,13 @@ fn client(s: &Ui, row: &Row, room: Room, height: f32) -> El {
                 .child(badge::state_badge(&view.state)),
         )
         .children(facts(row, room))
-        .child(actions(view))
+        .child(
+            fixed(ACTIONS)
+                .key("actions")
+                .role("gridcell")
+                .gap(2.0)
+                .children(client_actions::buttons(s, view)),
+        )
         // Last, because a cell's place in the row is what it is known by.
         .children(mark)
 }
@@ -490,197 +495,6 @@ fn why(ending: &Ending) -> El {
     }
 }
 
-/// One of the icon buttons at the end of a row.
-fn quick(
-    key: &str,
-    id: InstanceId,
-    label: String,
-    picture: &'static Icon,
-    blocked: Option<&str>,
-    act: impl Fn(&mut Ui, &mut Tx) + 'static,
-) -> El {
-    let open = blocked.is_none();
-    let button = Button::new(label)
-        .key(format!("{key}-{id}"))
-        .icon(picture)
-        .icon_only(true)
-        .quiet()
-        .small()
-        .blocked(blocked)
-        .on_press(act);
-    if open {
-        // The usual hover fill is the hovered row's own colour.
-        button
-            .hover_fill(Color::WHITE.alpha(0.08))
-            .press_fill(Color::WHITE.alpha(0.14))
-    } else {
-        button
-    }
-}
-
-fn no_window(view: &InstanceView) -> Option<&'static str> {
-    if view.has_window {
-        return None;
-    }
-    Some(match view.state {
-        InstanceState::Queued | InstanceState::PreparingLock | InstanceState::Spawning => {
-            "Its window hasn't opened yet"
-        }
-        InstanceState::Running | InstanceState::Stopping => "It has no window to bring forward",
-        InstanceState::Idle => "It hasn't been started",
-        InstanceState::Exited(_) | InstanceState::Failed(_) => "It isn't running any more",
-    })
-}
-
-fn recovery_icon(recovery: Recovery) -> &'static Icon {
-    match recovery {
-        Recovery::Relaunch(_) => &icons::LAUNCH,
-        Recovery::Stop(_) => &icons::STOP,
-        Recovery::TakeLock => &icons::LOCK,
-        Recovery::SaveSettings => &icons::CHECK,
-        Recovery::Refresh => &icons::REFRESH,
-        Recovery::OpenLogs => &icons::DIAGNOSTICS,
-        Recovery::ChoosePlayer => &icons::FOLDER,
-        Recovery::ExportAgain => &icons::EXPORT,
-    }
-}
-
-fn actions(view: &InstanceView) -> El {
-    let id = view.id;
-    let name = &view.label;
-    fixed(ACTIONS)
-        .key("actions")
-        .role("gridcell")
-        .gap(2.0)
-        .child(focus_or_recover(view))
-        .child(restart(view))
-        .child(stop_or_dismiss(view))
-        .child(quick(
-            "inspect",
-            id,
-            format!("Inspect {name}"),
-            &icons::INSPECT,
-            None,
-            move |s, _| s.inspect(id),
-        ))
-}
-
-/// A failure may need another step before launching again can work. It takes the place of Focus,
-/// which has nothing to focus then.
-fn focus_or_recover(view: &InstanceView) -> El {
-    let id = view.id;
-    let name = &view.label;
-    let step = match &view.state {
-        InstanceState::Failed(error) => error
-            .recovery
-            .filter(|recovery| !matches!(recovery, Recovery::Relaunch(_))),
-        InstanceState::Idle
-        | InstanceState::Queued
-        | InstanceState::PreparingLock
-        | InstanceState::Spawning
-        | InstanceState::Running
-        | InstanceState::Stopping
-        | InstanceState::Exited(_) => None,
-    };
-    match step {
-        Some(recovery) => quick(
-            "recover",
-            id,
-            format!("{} for {name}", recovery_label(recovery)),
-            recovery_icon(recovery),
-            None,
-            move |s, tx| s.recover(recovery, tx),
-        ),
-        None => quick(
-            "focus",
-            id,
-            format!("Focus {name}"),
-            &icons::FOCUS,
-            no_window(view),
-            move |s, tx| s.focus_client(id, tx),
-        ),
-    }
-}
-
-fn restart(view: &InstanceView) -> El {
-    let id = view.id;
-    let name = &view.label;
-    let act = move |s: &mut Ui, tx: &mut Tx| s.restart(vec![id], tx);
-    match &view.state {
-        InstanceState::Idle | InstanceState::Exited(_) | InstanceState::Failed(_) => quick(
-            "restart",
-            id,
-            format!("Launch {name} again"),
-            &icons::LAUNCH,
-            None,
-            act,
-        ),
-        InstanceState::Running if view.adopted => quick(
-            "restart",
-            id,
-            format!("Restart {name}"),
-            &icons::RESTART,
-            None,
-            act,
-        )
-        .help(format!(
-            "Restart {name}. It opens Roblox home, because its place isn't known"
-        )),
-        state => {
-            let blocked = match state {
-                InstanceState::Stopping => Some("It is closing"),
-                InstanceState::Running => None,
-                _ => Some("It is still starting"),
-            };
-            quick(
-                "restart",
-                id,
-                format!("Restart {name}"),
-                &icons::RESTART,
-                blocked,
-                act,
-            )
-        }
-    }
-}
-
-fn stop_or_dismiss(view: &InstanceView) -> El {
-    let id = view.id;
-    let name = &view.label;
-    if view.state.is_finished() {
-        return quick(
-            "dismiss",
-            id,
-            format!("Dismiss {name}"),
-            &icons::CLOSE,
-            None,
-            move |s, tx| s.dismiss(vec![id], tx),
-        )
-        .help(format!("Take {name} off the list"));
-    }
-    let stop = move |s: &mut Ui, tx: &mut Tx| s.stop(vec![id], tx);
-    if view.state == InstanceState::Stopping {
-        return Button::new(format!("Terminate {name}"))
-            .key(format!("stop-{id}"))
-            .icon_only(true)
-            .quiet()
-            .small()
-            .busy(true)
-            .help("It is closing")
-            .on_press(stop);
-    }
-    let blocked = (!view.state.can_stop())
-        .then_some("It hasn't started yet. The queue page can cancel its launch.");
-    quick(
-        "stop",
-        id,
-        format!("Terminate {name}"),
-        &icons::STOP,
-        blocked,
-        stop,
-    )
-}
-
 /// Slides in at the end of the table, so the rows above it stay where they are.
 fn bulk_bar(s: &Ui, checked: usize) -> El {
     let t = theme();
@@ -727,9 +541,9 @@ fn bulk_bar(s: &Ui, checked: usize) -> El {
                 .icon(&icons::RESTART)
                 .quiet()
                 .small()
-                .blocked(none(is_running))
+                .blocked(none(InstanceState::can_stop))
                 .on_press(|s, tx| {
-                    let ids = s.rows.checked_where(is_running);
+                    let ids = s.rows.checked_where(InstanceState::can_stop);
                     s.restart(ids, tx);
                 }),
         )
@@ -739,9 +553,9 @@ fn bulk_bar(s: &Ui, checked: usize) -> El {
                 .icon(&icons::STOP)
                 .quiet()
                 .small()
-                .blocked(none(InstanceState::can_stop))
+                .blocked(none(starts_or_runs))
                 .on_press(|s, tx| {
-                    let ids = s.rows.checked_where(InstanceState::can_stop);
+                    let ids = s.rows.checked_where(starts_or_runs);
                     s.stop(ids, tx);
                 }),
         )
@@ -757,8 +571,9 @@ fn bulk_bar(s: &Ui, checked: usize) -> El {
         )
 }
 
-fn is_running(state: &InstanceState) -> bool {
-    *state == InstanceState::Running
+/// Stopping the checked clients also cancels the launches among them.
+fn starts_or_runs(state: &InstanceState) -> bool {
+    state.is_waiting() || state.can_stop()
 }
 
 #[cfg(test)]
@@ -811,7 +626,7 @@ pub mod tests {
         rows.into_iter().map(|(_, id)| id).collect()
     }
 
-    fn blocked(rt: &Runtime<Ui>, key: &str) -> bool {
+    pub fn blocked(rt: &Runtime<Ui>, key: &str) -> bool {
         rt.elements()
             .iter()
             .find(|e| !e.exiting && e.key.as_deref() == Some(key))
@@ -836,7 +651,7 @@ pub mod tests {
         settle(rt);
     }
 
-    fn inspected(rt: &Runtime<Ui>) -> Option<InstanceId> {
+    pub fn inspected(rt: &Runtime<Ui>) -> Option<InstanceId> {
         match &rt.state.modal {
             Some(Modal::Inspect(open)) => Some(open.id),
             _ => None,
@@ -859,82 +674,6 @@ pub mod tests {
         travel
             .iter()
             .any(|y| (y - from).abs() > 2.0 && (y - to).abs() > 2.0)
-    }
-
-    #[test]
-    fn quick_actions_send_their_commands() {
-        let (mut rt, end) = open(WIDE, instances_populated);
-        for (key, command) in [
-            ("focus-1", UiCommand::Focus(1)),
-            ("restart-1", UiCommand::Restart(vec![1])),
-            ("stop-1", UiCommand::Stop(vec![1])),
-            ("stop-4", UiCommand::Stop(vec![4])),
-            ("restart-5", UiCommand::Restart(vec![5])),
-            ("dismiss-6", UiCommand::Dismiss(vec![6])),
-        ] {
-            click(&mut rt, key);
-            assert_eq!(sent(&end), [command], "{key}");
-        }
-        click(&mut rt, "inspect-2");
-        assert_eq!(inspected(&rt), Some(2));
-    }
-
-    #[test]
-    fn actions_are_named_after_their_client() {
-        let (rt, _end) = open(WIDE, instances_populated);
-        for name in [
-            "Focus Main",
-            "Restart Main",
-            "Terminate Main",
-            "Inspect Main",
-            "Launch Farm 2 again",
-            "Dismiss Farm 2",
-        ] {
-            assert_eq!(rt.find_all_by_role("button", name).len(), 1, "{name}");
-        }
-        assert_eq!(rt.find_all_by_role("checkbox", "Check Main").len(), 1);
-    }
-
-    #[test]
-    fn actions_that_make_no_sense_are_blocked() {
-        let (mut rt, end) = open(WIDE, instances_populated);
-        report(&rt, &end, |next| {
-            next.instances[0].state = InstanceState::Queued;
-            next.instances[1].state = InstanceState::Stopping;
-        });
-        settle(&mut rt);
-        assert_eq!(rt.a11y_audit(), []);
-        // Queued, closing, still starting, failed.
-        for key in ["restart-1", "stop-1", "restart-2", "stop-2"] {
-            assert!(blocked(&rt, key), "{key}");
-            let _ = rt.try_click(key);
-        }
-        for key in ["focus-4", "restart-4", "focus-5"] {
-            assert!(blocked(&rt, key), "{key}");
-            let _ = rt.try_click(key);
-        }
-        settle(&mut rt);
-        assert!(sent(&end).is_empty());
-        assert!(!blocked(&rt, "stop-4"), "a client that is starting can go");
-    }
-
-    #[test]
-    fn a_failure_offers_its_own_way_out() {
-        let (mut rt, end) = open(WIDE, instances_populated);
-        let locked = BackendError::LockHeldElsewhere.info(Some(Recovery::TakeLock));
-        report(&rt, &end, |next| {
-            next.instances[4].state = InstanceState::Failed(locked);
-        });
-        settle(&mut rt);
-        assert!(!shows(&rt, "focus-5"));
-        assert_eq!(
-            rt.find_all_by_role("button", "Take the lock for Farm 2")
-                .len(),
-            1
-        );
-        click(&mut rt, "recover-5");
-        assert_eq!(sent(&end), [UiCommand::SetLock(true)]);
-        assert!(shows(&rt, "restart-5"), "launching again stays possible");
     }
 
     #[test]
@@ -1061,12 +800,18 @@ pub mod tests {
         assert_eq!(rect(&rt, "client-1"), first, "the table stays put");
         for (key, command) in [
             ("launch-selected", UiCommand::Restart(vec![5, 6])),
-            ("restart-selected", UiCommand::Restart(vec![1, 2, 3])),
+            ("restart-selected", UiCommand::Restart(vec![1, 2, 3, 4])),
             ("terminate-selected", UiCommand::Stop(vec![1, 2, 3, 4])),
         ] {
             click(&mut rt, key);
             assert_eq!(sent(&end), [command], "{key}");
         }
+        report(&rt, &end, |next| {
+            next.instances[3].state = InstanceState::Queued;
+        });
+        click(&mut rt, "terminate-selected");
+        let all = [UiCommand::Stop(vec![1, 2, 3, 4])];
+        assert_eq!(sent(&end), all, "a launch that waits is cancelled too");
         click(&mut rt, "clear-selection");
         assert!(!shows(&rt, "bulk-bar"));
         assert!(rt.state.rows.checked().is_empty());

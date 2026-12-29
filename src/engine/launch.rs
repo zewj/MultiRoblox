@@ -221,9 +221,15 @@ impl<B: Backend> Engine<B> {
                 self.scan_within(SCAN_SOON);
             }
             Err(error) => {
-                let recovery = match error {
-                    BackendError::ClientMissing => Recovery::ChoosePlayer,
-                    _ => Recovery::Relaunch(id),
+                let (error, recovery) = match error {
+                    BackendError::ClientMissing if row.plan.exe.is_some() => {
+                        (BackendError::ProfilePlayerMissing, Recovery::OpenProfiles)
+                    }
+                    BackendError::ClientMissing => {
+                        self.check_player();
+                        (error, Recovery::ChoosePlayer)
+                    }
+                    _ => (error, Recovery::Relaunch(id)),
                 };
                 self.launch_failed(id, error.info(Some(recovery)), false);
             }

@@ -89,6 +89,10 @@ pub fn view(s: &Ui, error: &ErrorInfo, room: Room) -> El {
             Button::new(recovery_label(recovery))
                 .key("error-recover")
                 .primary()
+                .blocked(
+                    s.is_settled(recovery)
+                        .then_some("This is taken care of already"),
+                )
                 .on_press(move |s, tx| {
                     s.modal = None;
                     s.recover(recovery, tx);

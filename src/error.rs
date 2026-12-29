@@ -60,6 +60,8 @@ pub enum BackendError {
     FocusRefused,
     #[error("The Roblox player wasn't found at that path")]
     ClientMissing,
+    #[error("The player chosen in its profile wasn't found")]
+    ProfilePlayerMissing,
     #[error("Roblox closed before its window opened")]
     ClosedEarly { code: Option<u32> },
     #[error("No Roblox window opened within {seconds} seconds")]
@@ -123,6 +125,9 @@ impl BackendError {
             BackendError::ClientMissing => {
                 "Roblox updates move the player to a new folder, so a fixed path stops working. Pick it again, or clear the path to find it automatically."
             }
+            BackendError::ProfilePlayerMissing => {
+                "Roblox updates move the player to a new folder, so a fixed path stops working. Edit the profile and choose the player again, or go back to the one from Settings."
+            }
             BackendError::ClosedEarly { .. } => {
                 "Roblox was updating, crashed on start, or handed over to a client that was already open."
             }
@@ -152,7 +157,9 @@ impl BackendError {
             BackendError::ProcessGone => "PROCESS_GONE".into(),
             BackendError::WindowGone => "ERROR_INVALID_WINDOW_HANDLE (1400)".into(),
             BackendError::FocusRefused => "FOCUS_REFUSED".into(),
-            BackendError::ClientMissing => "CLIENT_MISSING".into(),
+            BackendError::ClientMissing | BackendError::ProfilePlayerMissing => {
+                "CLIENT_MISSING".into()
+            }
             BackendError::ClosedEarly { code: Some(code) } => {
                 format!("CLOSED_EARLY exit {}", exit_code(*code))
             }
@@ -210,6 +217,7 @@ pub enum Recovery {
     Refresh,
     OpenLogs,
     ChoosePlayer,
+    OpenProfiles,
     ExportAgain,
 }
 

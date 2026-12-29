@@ -1,5 +1,6 @@
 //! One module per page, dialog and part of the window's frame.
 
+pub mod client_actions;
 pub mod confirm;
 pub mod diagnostics;
 pub mod drawer;

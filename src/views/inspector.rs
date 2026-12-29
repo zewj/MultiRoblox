@@ -1,12 +1,12 @@
 //! Everything known about one client, its name to change, and what can be done with it.
 
 use super::Room;
+use super::client_actions::{OPENS_HOME, first_step, focus_blocked, restart_blocked};
 use super::error_inspector::cause_and_code;
 use crate::backend::InstanceView;
 use crate::components::badge::state_badge;
 use crate::components::modal::{Dialog, aside};
 use crate::components::{Button, form, icons, panel};
-use crate::error::Recovery;
 use crate::instance::{InstanceId, InstanceState};
 use crate::redact;
 use crate::rows::{Row, UNKNOWN};
@@ -196,7 +196,6 @@ fn facts(row_: &Row) -> El {
 fn actions(client: &InstanceView) -> Vec<El> {
     let id = client.id;
     let state = &client.state;
-    let waiting = matches!(state, InstanceState::Queued | InstanceState::PreparingLock);
     let finished = state.is_finished();
 
     let remove = Button::new("Remove from list")
@@ -204,7 +203,7 @@ fn actions(client: &InstanceView) -> Vec<El> {
         .quiet()
         .blocked(if finished {
             None
-        } else if waiting {
+        } else if state.is_waiting() {
             Some("Cancel its launch first")
         } else {
             Some("Terminate it first")
@@ -214,7 +213,7 @@ fn actions(client: &InstanceView) -> Vec<El> {
     let (stop, stop_blocked) = match state {
         InstanceState::Queued | InstanceState::PreparingLock => ("Cancel launch", None),
         InstanceState::Spawning | InstanceState::Running => ("Terminate", None),
-        InstanceState::Stopping => ("Terminate", Some("It is closing already")),
+        InstanceState::Stopping => ("Terminate", Some("It is closing")),
         InstanceState::Idle | InstanceState::Exited(_) | InstanceState::Failed(_) => {
             if client.retry.is_some() {
                 ("Cancel restart", None)
@@ -230,27 +229,18 @@ fn actions(client: &InstanceView) -> Vec<El> {
 
     let mut again = Button::new(if finished { "Launch again" } else { "Restart" })
         .key("inspector-restart")
-        .blocked(waiting.then_some("It is about to start"));
+        .blocked(restart_blocked(state));
     if finished {
         again = again.primary();
-    } else if client.adopted {
-        again = again.help(
-            "MultiRoblox can't tell which game this client is in, so it opens the Roblox home screen",
-        );
     }
-    // The same as the button on its error message, which this settles too.
-    let again = again.on_press(move |s, tx| s.recover(Recovery::Relaunch(id), tx));
+    if client.adopted {
+        again = again.help(OPENS_HOME);
+    }
+    let again = again.on_press(move |s, tx| s.restart(vec![id], tx));
 
     let mut focus = Button::new("Focus")
         .key("inspector-focus")
-        .blocked(match state {
-            _ if client.has_window && !finished => None,
-            InstanceState::Running | InstanceState::Stopping => {
-                Some("It has no window to bring to the front")
-            }
-            _ if finished => Some("It isn't running"),
-            _ => Some("Its window isn't there yet"),
-        });
+        .blocked(focus_blocked(client));
     if !finished {
         focus = focus.primary();
     }
@@ -282,10 +272,7 @@ pub fn view(s: &Ui, open: &Inspection, room: Room) -> El {
     }
     if let InstanceState::Failed(error) = &client.state {
         body.push(cause_and_code(error));
-        let other = error
-            .recovery
-            .filter(|recovery| !matches!(recovery, Recovery::Relaunch(_)));
-        body.extend(other.map(|recovery| {
+        body.extend(first_step(s, client).map(|recovery| {
             row().child(
                 Button::new(recovery_label(recovery))
                     .key("inspector-recover")
@@ -311,9 +298,9 @@ pub fn view(s: &Ui, open: &Inspection, room: Room) -> El {
 mod tests {
     use super::*;
     use crate::app::tests::{WIDE, click, open, press, sent, settle, shows};
-    use crate::backend::{Snapshot, UiCommand, UiEvent};
+    use crate::backend::{LockStatus, Snapshot, UiCommand, UiEvent};
     use crate::components::modal::tests::{blocked, words};
-    use crate::error::BackendError;
+    use crate::error::{BackendError, Recovery};
     use crate::scenes;
     use crate::worker::WorkerEnd;
     use rune::{Key, Runtime};
@@ -450,8 +437,8 @@ mod tests {
             (
                 InstanceState::Queued,
                 [
-                    no("Its window isn't there yet"),
-                    no("It is about to start"),
+                    no("It hasn't started yet"),
+                    no("It is waiting in the launch queue"),
                     ok(UiCommand::Stop(vec![1])),
                     no("Cancel its launch first"),
                 ],
@@ -459,7 +446,7 @@ mod tests {
             (
                 InstanceState::Spawning,
                 [
-                    no("Its window isn't there yet"),
+                    no("Its window hasn't opened yet"),
                     ok(UiCommand::Restart(vec![1])),
                     ok(UiCommand::Stop(vec![1])),
                     no("Terminate it first"),
@@ -469,8 +456,8 @@ mod tests {
                 InstanceState::Stopping,
                 [
                     no("It has no window to bring to the front"),
-                    ok(UiCommand::Restart(vec![1])),
-                    no("It is closing already"),
+                    no("It is closing"),
+                    no("It is closing"),
                     no("Terminate it first"),
                 ],
             ),
@@ -505,6 +492,7 @@ mod tests {
         assert!(shows(&rt, "error-code"));
         assert!(!shows(&rt, "inspector-recover"), "Launch again is there");
         let error = BackendError::LockHeldElsewhere.info(Some(Recovery::TakeLock));
+        rt.update(|s, _| s.lock = LockStatus::Blocked(error.clone()));
         report(&mut rt, &end, 5, |client| {
             client.state = InstanceState::Failed(error.clone());
         });

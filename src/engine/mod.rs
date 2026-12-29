@@ -299,6 +299,7 @@ impl<B: Backend> Engine<B> {
                 // Asking again deserves an answer, even if it is the same error.
                 self.scan_error = None;
                 self.next_scan = Some(self.now);
+                self.check_player();
             }
             UiCommand::SetWatching(on) => self.set_watching(on),
             UiCommand::SetLock(on) => self.set_lock(on),
@@ -555,6 +556,9 @@ impl<B: Backend> Engine<B> {
 
     fn check_player(&mut self) {
         let status = self.backend.player(self.config.client.exe.as_deref());
+        if self.player.as_ref() == Some(&status) {
+            return;
+        }
         match &status {
             PlayerStatus::Chosen(path) => info!("Using the player at {}", path.display()),
             PlayerStatus::Found(path) => info!("Found the player at {}", path.display()),

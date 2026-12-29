@@ -121,6 +121,11 @@ impl InstanceState {
         )
     }
 
+    /// In the launch queue, with nothing opened yet.
+    pub fn is_waiting(&self) -> bool {
+        matches!(self, InstanceState::Queued | InstanceState::PreparingLock)
+    }
+
     /// Taking up one of the concurrent launch slots.
     pub fn holds_launch_slot(&self) -> bool {
         matches!(self, InstanceState::PreparingLock | InstanceState::Spawning)

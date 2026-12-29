@@ -448,18 +448,7 @@ pub struct Loaded {
 }
 
 pub fn folder() -> PathBuf {
-    if cfg!(windows)
-        && let Ok(roaming) = std::env::var("APPDATA")
-    {
-        return PathBuf::from(roaming).join("MultiRoblox");
-    }
-    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
-        return PathBuf::from(xdg).join("multiroblox");
-    }
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join(".config").join("multiroblox")
+    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("MultiRoblox")
 }
 
 pub fn file() -> PathBuf {

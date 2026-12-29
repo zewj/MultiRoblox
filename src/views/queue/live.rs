@@ -11,6 +11,7 @@ use crate::rows::Row;
 use crate::state::{Modal, Ui, recovery_label};
 use crate::theme::{Tone, theme};
 use crate::util;
+use crate::views::client_actions::first_step;
 use rune::{Align, El, GrowthSpec, LiveRegion, col, el, icon, row, text};
 
 const STAGES: [&str; 4] = ["Queued", "Preparing lock", "Starting", "Result"];
@@ -60,7 +61,7 @@ pub fn card(s: &Ui, room: Room) -> El {
                             spring: SPRING_LAYOUT,
                             ..GrowthSpec::default()
                         })
-                        .children(clients.iter().map(|row| client(row, stage))),
+                        .children(clients.iter().map(|row| client(s, row, stage))),
                 ),
             ),
     )
@@ -68,13 +69,9 @@ pub fn card(s: &Ui, room: Room) -> El {
 
 fn header(s: &Ui, clients: &[&Row], progress: &Progress) -> El {
     let t = theme();
-    let waiting = clients.iter().any(|row| {
-        row.view.retry.is_some()
-            || matches!(
-                row.view.state,
-                InstanceState::Queued | InstanceState::PreparingLock
-            )
-    });
+    let waiting = clients
+        .iter()
+        .any(|row| row.view.retry.is_some() || row.view.state.is_waiting());
     let cancelling = "Cancelling never closes clients that have started.";
     let detail = match s.held {
         _ if progress.is_over() => {
@@ -216,7 +213,7 @@ fn stage_names(stage: f32) -> El {
         )
 }
 
-fn client(client: &Row, stage: f32) -> El {
+fn client(s: &Ui, client: &Row, stage: f32) -> El {
     let t = theme();
     let view = &client.view;
     col()
@@ -253,7 +250,7 @@ fn client(client: &Row, stage: f32) -> El {
                 )
                 .child(track(&view.state, stage)),
         )
-        .children(trouble(view))
+        .children(trouble(s, view))
 }
 
 /// The way from the queue to a result, with the current stage spelled out where the client is.
@@ -310,7 +307,7 @@ fn track(state: &InstanceState, stage: f32) -> El {
 }
 
 /// What went wrong with a client and what can be done about it.
-fn trouble(client: &InstanceView) -> Option<El> {
+fn trouble(s: &Ui, client: &InstanceView) -> Option<El> {
     let t = theme();
     let retry = client
         .retry
@@ -328,17 +325,12 @@ fn trouble(client: &InstanceView) -> Option<El> {
             .quiet()
             .on_press(move |s, _| s.modal = Some(Modal::Error(error.clone())))
     });
-    let recovery = match error {
-        Some(error) => error.recovery,
-        None => Some(Recovery::Relaunch(client.id)),
-    };
-    let recovery = recovery.map(|recovery| {
-        Button::new(recovery_label(recovery))
-            .key(format!("recover-{}", client.id))
-            .icon(&icons::RESTART)
-            .small()
-            .on_press(move |s, tx| s.recover(recovery, tx))
-    });
+    let recovery = first_step(s, client).unwrap_or(Recovery::Relaunch(client.id));
+    let recovery = Button::new(recovery_label(recovery))
+        .key(format!("recover-{}", client.id))
+        .icon(&icons::RESTART)
+        .small()
+        .on_press(move |s, tx| s.recover(recovery, tx));
     Some(
         row()
             .w_full()
@@ -361,7 +353,7 @@ fn trouble(client: &InstanceView) -> Option<El> {
                     .wrap(),
             )
             .children(details)
-            .children(recovery),
+            .child(recovery),
     )
 }
 

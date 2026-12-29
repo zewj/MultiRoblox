@@ -82,6 +82,17 @@ impl Toasts {
         });
     }
 
+    /// Errors whose trouble is over go like the other messages do.
+    pub fn settle(&mut self, is_over: impl Fn(Recovery) -> bool, now: f64) {
+        for toast in &mut self.list {
+            if let (Timer::Forever, Notice::Error(error)) = (toast.timer, &toast.notice)
+                && error.recovery.is_some_and(&is_over)
+            {
+                toast.timer = Timer::Until(now);
+            }
+        }
+    }
+
     pub fn read_by(&mut self, reader: Reader, id: ToastId, inside: bool) {
         let Some(toast) = self.list.iter_mut().find(|toast| toast.id == id) else {
             return;

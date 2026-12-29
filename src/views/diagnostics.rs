@@ -4,7 +4,6 @@ use super::{Room, lock_words};
 use crate::backend::{Audit, LockStatus, PlayerStatus};
 use crate::components::{Button, badge, icons, log_list, panel};
 use crate::error::{ErrorInfo, Recovery};
-use crate::instance::InstanceState;
 use crate::logging::Severity;
 use crate::state::{Drawer, Ui, recovery_label};
 use crate::theme::theme;
@@ -130,7 +129,7 @@ fn problems(s: &Ui) -> Vec<El> {
     let last = s.audit.as_ref().and_then(|audit| audit.last_error.as_ref());
     let last = last
         .filter(|last| lock.is_none_or(|(_, error)| error != *last))
-        .filter(|last| !is_over(s, last));
+        .filter(|last| !last.recovery.is_some_and(|step| s.is_settled(step)));
     let lock = lock.map(|(severity, error)| {
         let tone = log_list::tone(severity);
         problem("lock-problem", severity, None, error)
@@ -144,27 +143,6 @@ fn problems(s: &Ui) -> Vec<El> {
             .border(1.0, t.c.border_subtle)
     });
     lock.into_iter().chain(last).collect()
-}
-
-/// Whether the trouble behind an error has ended by itself. The worker forgets an error once its
-/// button has worked, but starting a client again that runs by now would close it.
-fn is_over(s: &Ui, error: &ErrorInfo) -> bool {
-    let client = |id, still: fn(&InstanceState) -> bool| {
-        s.rows.get(id).is_some_and(|row| still(&row.view.state))
-    };
-    match error.recovery {
-        Some(Recovery::Relaunch(id)) => !client(id, InstanceState::is_finished),
-        Some(Recovery::Stop(id)) => !client(id, InstanceState::can_stop),
-        Some(Recovery::TakeLock) => matches!(s.lock, LockStatus::Held { .. }),
-        Some(Recovery::ChoosePlayer) => matches!(
-            s.player,
-            Some(PlayerStatus::Chosen(_) | PlayerStatus::Found(_) | PlayerStatus::HandlerOnly)
-        ),
-        Some(
-            Recovery::SaveSettings | Recovery::Refresh | Recovery::OpenLogs | Recovery::ExportAgain,
-        )
-        | None => false,
-    }
 }
 
 fn problem(key: &'static str, severity: Severity, kicker: Option<&str>, error: &ErrorInfo) -> El {

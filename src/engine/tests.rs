@@ -259,6 +259,52 @@ fn one_failed_launch_leaves_the_others_alone() {
 }
 
 #[test]
+fn a_missing_player_is_chosen_where_its_path_was_set() {
+    for (own, summary, recovery) in [
+        (
+            None,
+            "Roblox #1: The Roblox player wasn't found at that path",
+            Recovery::ChoosePlayer,
+        ),
+        (
+            Some(PathBuf::from("C:/Old/RobloxPlayerBeta.exe")),
+            "Roblox #1: The player chosen in its profile wasn't found",
+            Recovery::OpenProfiles,
+        ),
+    ] {
+        let mut mock = MockBackend::new();
+        mock.script(Outcome::Refused(BackendError::ClientMissing));
+        let mut rig = Rig::new(mock);
+        let plan = LaunchPlan {
+            exe: own,
+            ..LaunchPlan::default()
+        };
+        rig.send(UiCommand::Launch(LaunchOrder {
+            plans: vec![plan],
+            ..LaunchOrder::default()
+        }));
+        let errors = rig.errors();
+        assert_eq!(errors[0].summary, summary);
+        assert_eq!(errors[0].recovery, Some(recovery));
+    }
+}
+
+#[test]
+fn refresh_finds_a_player_that_moved_and_says_so_once() {
+    let mut rig = Rig::new(MockBackend::new());
+    let moved = PlayerStatus::Found("C:/New/RobloxPlayerBeta.exe".into());
+    rig.events.clear();
+    rig.mock().player = moved.clone();
+    rig.send(UiCommand::Refresh);
+    rig.send(UiCommand::Refresh);
+    let players = rig.take(|event| match event {
+        UiEvent::Player(player) => Some(player),
+        _ => None,
+    });
+    assert_eq!(players, [moved]);
+}
+
+#[test]
 fn cancelling_a_batch_leaves_running_clients_alone() {
     let mut rig = Rig::new(MockBackend::new());
     rig.launch(4);
