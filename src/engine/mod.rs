@@ -389,6 +389,12 @@ impl<B: Backend> Engine<B> {
         self.lock_wanted = false;
     }
 
+    /// For steering a simulated system.
+    #[cfg(any(test, debug_assertions))]
+    pub fn backend(&mut self) -> &mut B {
+        &mut self.backend
+    }
+
     /// The report after a single look around, for when nothing else runs.
     pub fn survey(&mut self) -> String {
         self.look();

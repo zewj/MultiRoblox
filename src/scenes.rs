@@ -1,18 +1,19 @@
-//! Named states for `--scene`, headless pictures and tests.
+//! Named moments for `--scene`, headless pictures and tests, played out on the simulated backend.
 
 use crate::app;
 use crate::backend::{
-    Audit, Features, InstanceView, LockStatus, Notice, PlayerStatus, Retry, Snapshot, SystemInfo,
-    UiEvent,
+    InstanceView, LaunchOrder, LaunchPlan, LockStatus, Target, UiCommand, UiEvent,
 };
-use crate::config::{Config, Profile};
-use crate::error::{Action, BackendError, ErrorInfo, Recovery};
-use crate::instance::{ExitCause, ExitInfo, InstanceId, InstanceState};
-use crate::logging::{LogLine, Severity};
+use crate::config::{Config, Loaded, Profile};
+use crate::engine::Engine;
+use crate::instance::{InstanceId, InstanceState};
+use crate::logging::LogRing;
+use crate::mock_backend::{MockBackend, Outcome};
+use crate::queue::CancelFlag;
 use crate::state::{Drawer, Modal, Page, Ui};
 use crate::views::profile_editor::ProfileForm;
 use crate::worker::channel;
-use chrono::{Local, TimeDelta};
+use chrono::Local;
 use rune::{App, AppSpec};
 use std::time::Duration;
 
@@ -37,6 +38,11 @@ pub const SCENES: &[Scene] = &[
     ("toasts", toasts),
 ];
 
+const TOWN: &str = "roblox://placeId=920587237";
+const PRIVATE_TOWN: &str = "roblox://placeId=920587237&linkCode=555";
+const FARM: &str = "roblox://placeId=6284583030";
+const ACCESS_VIOLATION: u32 = 0xC000_0005;
+
 /// Does what `--snap`, `--tree` and Rune's other headless options ask for.
 pub fn render() {
     let spec = AppSpec {
@@ -55,184 +61,175 @@ fn blank() -> Ui {
     Ui::new(link, Config::default())
 }
 
-fn failure() -> ErrorInfo {
-    BackendError::ClosedEarly { code: Some(1) }.info(Some(Recovery::Relaunch(5)))
+const fn secs(n: u64) -> Duration {
+    Duration::from_secs(n)
 }
 
-fn lock_blocked() -> ErrorInfo {
-    BackendError::LockHeldElsewhere.info(Some(Recovery::TakeLock))
+const fn mins(n: u64) -> Duration {
+    Duration::from_secs(n * 60)
 }
 
-fn client(id: InstanceId, label: &str, state: InstanceState) -> InstanceView {
-    InstanceView {
-        id,
-        label: label.into(),
-        state,
-        adopted: false,
-        place: None,
-        pid: None,
-        path: String::new(),
-        has_window: false,
-        uptime: None,
-        memory: None,
-        cpu: None,
-        retry: None,
+fn plan(label: &str, link: &str) -> LaunchPlan {
+    LaunchPlan {
+        label: Some(label.into()),
+        target: Target::Link(link.into()),
+        ..LaunchPlan::default()
     }
 }
 
-fn running(
-    id: InstanceId,
-    label: &str,
-    pid: u32,
-    place: Option<&str>,
-    minutes: u64,
-) -> InstanceView {
-    InstanceView {
-        place: place.map(Into::into),
-        pid: Some(pid),
-        path: r"C:\Users\[user]\AppData\Local\Roblox\Versions\version-b1f6a2c7d0e94833\RobloxPlayerBeta.exe".into(),
-        has_window: true,
-        uptime: Some(Duration::from_secs(minutes * 60 + u64::from(pid) % 60)),
-        memory: Some((900 + u64::from(pid) % 700) << 20),
-        cpu: Some(2.0 + (pid % 40) as f32 / 10.0),
-        ..client(id, label, InstanceState::Running)
+/// The engine on a simulated system, with a clock that only moves when it is told to.
+struct Stage {
+    engine: Engine<MockBackend>,
+    now: Duration,
+    events: Vec<(Duration, UiEvent)>,
+    _logging: tracing::subscriber::DefaultGuard,
+}
+
+impl Stage {
+    fn new(config: Config) -> Self {
+        let mut mock = MockBackend::new();
+        // These show the app as it is on Windows.
+        mock.features.simulated = false;
+        let log = LogRing::default();
+        let logging = tracing::subscriber::set_default(log.clone());
+        let loaded = Loaded { config, note: None };
+        let mut stage = Self {
+            engine: Engine::new(mock, loaded, log, CancelFlag::default()),
+            now: Duration::ZERO,
+            events: Vec::new(),
+            _logging: logging,
+        };
+        stage.skip(Duration::ZERO);
+        stage
     }
-}
 
-fn clients() -> Vec<InstanceView> {
-    vec![
-        running(1, "Main", 18244, Some("Place 920587237"), 134),
-        running(
-            2,
-            "Trading alt",
-            9032,
-            Some("Place 920587237 · private server"),
-            47,
-        ),
-        InstanceView {
-            adopted: true,
-            ..running(3, "Roblox #3", 21760, None, 12)
-        },
-        InstanceView {
-            place: Some("Place 6284583030".into()),
-            pid: Some(23108),
-            uptime: Some(Duration::from_secs(6)),
-            memory: Some(212 << 20),
-            cpu: Some(9.4),
-            ..client(4, "Farm 1", InstanceState::Spawning)
-        },
-        InstanceView {
-            place: Some("Place 6284583030".into()),
-            ..client(5, "Farm 2", InstanceState::Failed(failure()))
-        },
-        InstanceView {
-            place: Some("Roblox home".into()),
-            retry: Some(Retry { attempt: 1, of: 3 }),
-            ..client(
-                6,
-                "Test client",
-                InstanceState::Exited(ExitInfo {
-                    code: Some(0xC000_0005),
-                    cause: ExitCause::Closed,
-                }),
-            )
-        },
-    ]
-}
-
-fn snapshot(instances: Vec<InstanceView>, lock: LockStatus) -> Snapshot {
-    Snapshot {
-        instances,
-        lock,
-        watching: true,
-        batch: Vec::new(),
-        held: 0,
+    /// Jumps ahead, with one look around at the end.
+    fn skip(&mut self, time: Duration) {
+        self.now += time;
+        self.engine.tick(self.now);
+        while let Some(event) = self.engine.next_event() {
+            self.events.push((self.now, event));
+        }
     }
-}
 
-fn held() -> LockStatus {
-    LockStatus::Held {
-        since: Local::now() - TimeDelta::minutes(141),
+    /// Lets time pass as the worker does.
+    fn run(&mut self, time: Duration) {
+        let end = self.now + time;
+        while self.engine.next_due() < end {
+            self.skip(self.engine.next_due() - self.now);
+        }
+        self.skip(end - self.now);
     }
-}
 
-fn log() -> Vec<LogLine> {
-    let lines = [
-        (Severity::Info, None, "MultiRoblox started"),
-        (Severity::Info, None, "Holding the Roblox lock"),
-        (
-            Severity::Info,
-            Some(3),
-            "Found Roblox #3 already running (PID 21760)",
-        ),
-        (Severity::Info, Some(1), "Main is running (PID 18244)"),
-        (Severity::Info, Some(2), "Trading alt is running (PID 9032)"),
-        (
-            Severity::Warn,
-            Some(6),
-            "Test client closed unexpectedly, exit code 0xC0000005",
-        ),
-        (
-            Severity::Info,
-            Some(6),
-            "Launching Test client again in 4s (1 of 3)",
-        ),
-        (Severity::Info, Some(4), "Starting Farm 1"),
-        (
-            Severity::Error,
-            Some(5),
-            "Farm 2: Roblox closed before its window opened, CLOSED_EARLY exit 1",
-        ),
-    ];
-    let start = Local::now() - TimeDelta::seconds(90);
-    lines
-        .into_iter()
-        .zip(1_u32..)
-        .map(|((severity, instance, text), n)| LogLine {
-            seq: n.into(),
-            at: start + TimeDelta::milliseconds(i64::from(n) * 9_137),
-            severity,
-            instance,
-            text: text.into(),
-        })
-        .collect()
-}
-
-fn feed(s: &mut Ui, events: impl IntoIterator<Item = UiEvent>) {
-    for event in events {
-        s.apply(event, 0.0);
+    fn send(&mut self, command: UiCommand) {
+        self.engine.handle(command, self.now);
+        self.skip(Duration::ZERO);
     }
-}
 
-/// What the worker reports before anything about clients.
-fn start(s: &mut Ui) {
-    feed(
-        s,
-        [
-            UiEvent::System(SystemInfo {
-                elevated: false,
-                features: Features {
-                    simulated: false,
-                    tiling: true,
-                    autostart: true,
+    /// Process ids count up from `pid`.
+    fn launch(&mut self, pid: u32, plans: impl IntoIterator<Item = LaunchPlan>) {
+        self.mock().next_pid = pid;
+        self.send(UiCommand::Launch(LaunchOrder {
+            plans: plans.into_iter().collect(),
+            ..LaunchOrder::default()
+        }));
+    }
+
+    fn mock(&mut self) -> &mut MockBackend {
+        self.engine.backend()
+    }
+
+    fn client(&self, id: InstanceId) -> &InstanceView {
+        let mut newest = self.events.iter().rev();
+        newest
+            .find_map(|(_, event)| match event {
+                UiEvent::Snapshot(now) => now.instances.iter().find(|client| client.id == id),
+                _ => None,
+            })
+            .expect("a client that is on the list")
+    }
+
+    /// Another program takes the lock from us.
+    fn lose_lock(&mut self) {
+        self.send(UiCommand::SetLock(false));
+        self.mock().lock_elsewhere();
+    }
+
+    /// What someone sees who has closed all toasts so far.
+    fn show(mut self, s: &mut Ui) {
+        self.events
+            .retain(|(_, event)| !matches!(event, UiEvent::Notice(_)));
+        self.show_all(s);
+    }
+
+    fn show_all(self, s: &mut Ui) {
+        let end = Local::now();
+        let real = |at: Duration| end - (self.now - at);
+        let mut held_from = None;
+        for (at, mut event) in self.events {
+            // Hours pass here in a moment, so the times of day have to be made up for.
+            match &mut event {
+                UiEvent::Log(lines) => lines.iter_mut().for_each(|line| line.at = real(at)),
+                UiEvent::Audit(audit) => audit.scanned_at = real(at),
+                UiEvent::Snapshot(now) => match &mut now.lock {
+                    LockStatus::Held { since } => *since = real(*held_from.get_or_insert(at)),
+                    _ => held_from = None,
                 },
-            }),
-            UiEvent::Player(PlayerStatus::Found(
-                r"C:\Users\[user]\AppData\Local\Roblox\Versions\version-b1f6a2c7d0e94833\RobloxPlayerBeta.exe".into(),
-            )),
-        ],
-    );
+                _ => {}
+            }
+            s.apply(event, 0.0);
+        }
+    }
+}
+
+/// Two hours with six clients, up to the moment one of them crashes.
+fn session() -> Stage {
+    let config = Config::default();
+    let mut stage = Stage::new(config.clone());
+    stage.launch(18_244, [plan("Main", TOWN)]);
+    stage.run(secs(5));
+    stage.skip(mins(87));
+    stage.launch(9_032, [plan("Trading alt", PRIVATE_TOWN)]);
+    stage.run(secs(5));
+    stage.skip(mins(35));
+
+    stage.mock().next_pid = 21_760;
+    stage.mock().open_client(Duration::ZERO);
+    stage.skip(mins(8));
+
+    for outcome in [
+        Outcome::Opens(secs(2)),
+        Outcome::ClosesEarly {
+            after: secs(3),
+            code: 1,
+        },
+        Outcome::Opens(secs(2)),
+    ] {
+        stage.mock().script(outcome);
+    }
+    let test = LaunchPlan {
+        label: Some("Test client".into()),
+        ..LaunchPlan::default()
+    };
+    stage.launch(12_556, [plan("Farm 1", FARM), plan("Farm 2", FARM), test]);
+    stage.run(secs(25));
+
+    let mut restarting = config;
+    restarting.rules.auto_restart.enabled = true;
+    stage.send(UiCommand::Configure(Box::new(restarting)));
+    stage.skip(mins(3));
+    stage.mock().script(Outcome::Opens(secs(20)));
+    stage.mock().next_pid = 23_108;
+    stage.send(UiCommand::Restart(vec![4]));
+    stage.run(secs(6));
+    let crashing = stage.client(6).pid.expect("it is running");
+    stage.mock().exit(crashing, ACCESS_VIOLATION);
+    stage.run(secs(1));
+    stage
 }
 
 pub fn instances_populated(s: &mut Ui) {
-    start(s);
-    feed(
-        s,
-        [
-            UiEvent::Snapshot(Box::new(snapshot(clients(), held()))),
-            UiEvent::Log(log()),
-        ],
-    );
+    session().show(s);
 }
 
 fn instances_checked(s: &mut Ui) {
@@ -242,65 +239,42 @@ fn instances_checked(s: &mut Ui) {
 }
 
 fn empty_state(s: &mut Ui) {
-    start(s);
-    feed(
-        s,
-        [UiEvent::Snapshot(Box::new(snapshot(Vec::new(), held())))],
-    );
+    Stage::new(Config::default()).show(s);
 }
 
 fn loading(_: &mut Ui) {}
 
 fn diagnostics_error_drawer(s: &mut Ui) {
-    start(s);
-    let error = lock_blocked();
-    feed(
-        s,
-        [
-            UiEvent::Snapshot(Box::new(snapshot(
-                clients(),
-                LockStatus::Blocked(error.clone()),
-            ))),
-            UiEvent::Audit(Box::new(Audit {
-                scanned_at: Local::now(),
-                scan_took: Duration::from_micros(3_420),
-                launched: vec![18244, 9032, 23108],
-                adopted: vec![21760],
-                last_error: Some(error),
-            })),
-            UiEvent::Log(log()),
-        ],
-    );
+    let mut stage = session();
+    stage.lose_lock();
+    stage.send(UiCommand::SetLock(true));
+    stage.show(s);
     s.page = Page::Diagnostics;
     s.drawer = Drawer::Open;
 }
 
+/// The second client fails, and the fourth finds the lock taken.
 fn queue_active(s: &mut Ui) {
-    start(s);
-    let states = [
-        InstanceState::Running,
-        InstanceState::Failed(failure()),
-        InstanceState::Spawning,
-        InstanceState::PreparingLock,
-        InstanceState::Queued,
-        InstanceState::Queued,
-    ];
-    let instances: Vec<_> = states
-        .into_iter()
-        .zip(1..)
-        .map(|(state, id)| InstanceView {
-            place: Some("Place 6284583030".into()),
-            ..client(id, &format!("Farm {id}"), state)
-        })
-        .collect();
-    let batch = instances.iter().map(|client| client.id).collect();
-    feed(
-        s,
-        [UiEvent::Snapshot(Box::new(Snapshot {
-            batch,
-            ..snapshot(instances, held())
-        }))],
-    );
+    let mut config = Config::default();
+    config.rules.max_concurrent = 2;
+    let mut stage = Stage::new(config);
+    for outcome in [
+        Outcome::Opens(secs(1)),
+        Outcome::ClosesEarly {
+            after: secs(2),
+            code: 1,
+        },
+        Outcome::Opens(secs(40)),
+    ] {
+        stage.mock().script(outcome);
+    }
+    stage.launch(15_340, (1..=6).map(|n| plan(&format!("Farm {n}"), FARM)));
+    stage.run(secs(10));
+    stage.lose_lock();
+    while stage.client(4).state != InstanceState::PreparingLock {
+        stage.run(Duration::from_millis(200));
+    }
+    stage.show(s);
     s.page = Page::Queue;
 }
 
@@ -309,7 +283,7 @@ fn profiles(s: &mut Ui) {
     for profile in [
         Profile {
             alias: "Farm".into(),
-            link: Some("roblox://placeId=6284583030".into()),
+            link: Some(FARM.into()),
             windows: 4,
             stagger_ms: Some(3500),
             tile: true,
@@ -319,7 +293,7 @@ fn profiles(s: &mut Ui) {
         },
         Profile {
             alias: "Trading".into(),
-            link: Some("roblox://placeId=920587237&linkCode=555".into()),
+            link: Some(PRIVATE_TOWN.into()),
             windows: 2,
             ..Profile::default()
         },
@@ -361,8 +335,11 @@ fn inspector(s: &mut Ui) {
 }
 
 fn error_inspector(s: &mut Ui) {
-    instances_populated(s);
-    s.modal = Some(Modal::Error(failure()));
+    let stage = session();
+    if let InstanceState::Failed(error) = &stage.client(5).state {
+        s.modal = Some(Modal::Error(error.clone()));
+    }
+    stage.show(s);
 }
 
 pub fn confirm_kill_all(s: &mut Ui) {
@@ -370,19 +347,78 @@ pub fn confirm_kill_all(s: &mut Ui) {
     s.modal = Some(Modal::KillAll);
 }
 
+/// One of each kind: a client that failed, a batch that is short of one, and a saved report.
 fn toasts(s: &mut Ui) {
-    instances_populated(s);
-    let denied = BackendError::Os {
-        action: Action::CloseClient,
-        code: 5,
-    };
-    feed(
-        s,
-        [
-            Notice::Error(denied.info(Some(Recovery::Stop(3)))),
-            Notice::Warning("The Roblox window list was empty, so nothing was tiled".into()),
-            Notice::Done("Saved the diagnostics report".into()),
-        ]
-        .map(UiEvent::Notice),
-    );
+    let mut stage = session();
+    stage.send(UiCommand::Export(r"D:\MultiRoblox report.json".into()));
+    stage.show_all(s);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::instance::{ExitCause, ExitInfo};
+    use InstanceState::{Exited, Failed, Running, Spawning};
+
+    #[test]
+    fn the_session_ends_with_one_client_in_every_state_worth_showing() {
+        let stage = session();
+        let clients = [1, 2, 3, 4, 5, 6].map(|id| stage.client(id));
+        let labels = clients.map(|client| client.label.as_str());
+        let expected = [
+            "Main",
+            "Trading alt",
+            "Roblox #3",
+            "Farm 1",
+            "Farm 2",
+            "Test client",
+        ];
+        assert_eq!(labels, expected);
+        assert_eq!(
+            clients.map(|client| client.pid),
+            [
+                Some(18_244),
+                Some(9_032),
+                Some(21_760),
+                Some(23_108),
+                None,
+                None
+            ]
+        );
+        assert!(clients[..3].iter().all(|client| client.state == Running));
+        assert!(clients[2].adopted);
+        assert_eq!(clients[3].state, Spawning);
+        assert!(matches!(clients[4].state, Failed(_)));
+        let crash = ExitInfo {
+            code: Some(ACCESS_VIOLATION),
+            cause: ExitCause::Closed,
+        };
+        assert_eq!(clients[5].state, Exited(crash));
+        assert!(clients[5].retry.is_some());
+    }
+
+    #[test]
+    fn the_queue_scene_shows_every_step_of_a_launch() {
+        let mut ui = blank();
+        queue_active(&mut ui);
+        let states = [1, 2, 3, 4, 5, 6].map(|id| ui.rows.get(id).unwrap().view.state.label());
+        let expected = [
+            "Running",
+            "Failed",
+            "Starting",
+            "Preparing lock",
+            "Queued",
+            "Queued",
+        ];
+        assert_eq!(states, expected);
+        assert_eq!(ui.batch, [1, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn the_error_scene_has_lost_the_lock() {
+        let mut ui = blank();
+        diagnostics_error_drawer(&mut ui);
+        assert!(matches!(ui.lock, LockStatus::Blocked(_)));
+        assert!(ui.toasts.list().is_empty());
+    }
 }

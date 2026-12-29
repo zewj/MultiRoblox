@@ -121,11 +121,11 @@ enum Lock {
 pub struct MockBackend {
     now: Duration,
     clients: Vec<Client>,
-    next_pid: u32,
     script: VecDeque<Outcome>,
     exit_codes: HashMap<u32, u32>,
     lock: Lock,
 
+    pub next_pid: u32,
     pub features: Features,
     pub elevated: bool,
     pub player: PlayerStatus,
