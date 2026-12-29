@@ -9,6 +9,12 @@ use rune::{Align, El, Icon, ScrollSpec, col, el, icon, row, text};
 /// The page's name, one line on what it is for, and its actions on the right.
 pub fn page_header(title: &str, detail: &str, actions: Vec<El>) -> El {
     let t = theme();
+    let detail = (!detail.is_empty()).then(|| {
+        text(detail)
+            .font(t.ty.body)
+            .color(t.c.text_secondary)
+            .wrap()
+    });
     row()
         .w_full()
         .justify_between()
@@ -25,12 +31,7 @@ pub fn page_header(title: &str, detail: &str, actions: Vec<El>) -> El {
                         .font(t.ty.title)
                         .color(t.c.text_primary),
                 )
-                .child(
-                    text(detail)
-                        .font(t.ty.body)
-                        .color(t.c.text_secondary)
-                        .wrap(),
-                ),
+                .children(detail),
         )
         .child(row().gap(t.space.sm).center_y().children(actions))
 }
@@ -97,11 +98,13 @@ pub fn fact(label: &str, value: El) -> El {
 /// The usual value for a [`fact`].
 pub fn value(words: impl Into<String>) -> El {
     let t = theme();
-    text(words.into())
+    let words = words.into();
+    text(words.as_str())
         .font(t.ty.number)
         .color(t.c.text_primary)
         .shrink()
         .truncate()
+        .help_when_truncated(words)
 }
 
 /// A path, code or id that can be copied.

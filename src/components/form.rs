@@ -8,6 +8,7 @@ use rune_kit::{
     NumberField, NumberFieldState, SegmentedControl, SegmentedLook, Select, SelectAppearance,
     Switch, TextInput,
 };
+use std::rc::Rc;
 
 fn words(label: &str, detail: &str) -> El {
     let t = theme();
@@ -26,20 +27,24 @@ fn words(label: &str, detail: &str) -> El {
         .children(detail)
 }
 
-/// What a setting does on the left, its control on the right.
-pub fn setting(label: &str, detail: &str, control: El) -> El {
+fn line(words: El, control: El) -> El {
     row()
         .w_full()
         .min_h(36.0)
         .gap(theme().space.lg)
         .justify_between()
         .center_y()
-        .child(words(label, detail))
+        .child(words)
         .child(control)
 }
 
-/// A switch with its explanation. With `blocked` it can't be used, and that reason replaces the
-/// explanation.
+/// What a setting does on the left, its control on the right.
+pub fn setting(label: &str, detail: &str, control: El) -> El {
+    line(words(label, detail), control)
+}
+
+/// A switch with its explanation, which can be clicked too. With `blocked` it can't be used, and
+/// that reason replaces the explanation.
 pub fn toggle(
     key: &str,
     label: &str,
@@ -49,17 +54,26 @@ pub fn toggle(
     set: impl Fn(&mut Ui, bool, &mut Tx) + 'static,
 ) -> El {
     let detail = blocked.unwrap_or(detail);
+    let mut words = words(label, detail);
     let mut switch = Switch::new(on).key(key).label(label).hide_label().flat();
     if blocked.is_some() {
         switch = switch.state(rune_kit::State::Disabled);
     } else {
+        let set = Rc::new(set);
+        let flip = Rc::clone(&set);
         switch = switch.on_toggle_tx(move |s: &mut Ui, tx| set(s, !on, tx));
+        // The switch already says all of this to a screen reader and takes the keyboard.
+        words = words
+            .on_press(move |s: &mut Ui, tx: &mut Tx| flip(s, !on, tx))
+            .focusable(false)
+            .a11y_hidden();
     }
-    setting(
-        label,
-        detail,
-        switch.build(&theme().kit).description(detail),
-    )
+    let switch = switch
+        .build(&theme().kit)
+        .description(detail)
+        // It is drawn 16 high, which is too small a target.
+        .min_h(24.0);
+    line(words, switch)
 }
 
 /// A text field under its label. An error replaces the hint.
@@ -249,6 +263,8 @@ pub fn select(
         .label(label)
         .current(Some(current))
         .appearance(SelectAppearance::Field)
+        .match_trigger_width()
+        .menu_min_width(160.0)
         .press_on_return(true)
         .open(s.open_menu == Some(key))
         .on_toggle(move |s: &mut Ui| {
@@ -264,6 +280,7 @@ pub fn select(
             choose(s, name, tx);
         })
         .build(&theme().kit, layer)
+        .max_w_full()
 }
 
 /// A keyboard shortcut, drawn as keycaps.

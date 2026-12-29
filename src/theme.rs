@@ -4,7 +4,7 @@ use crate::config::Density;
 use crate::instance::InstanceState;
 use rune::tok::TextStyle;
 use rune::{Color, Shadow};
-use rune_kit::{Kit, PaletteFocus, PaletteSeed};
+use rune_kit::{Kit, PaletteFocus, PaletteSeed, SwitchLook};
 use std::sync::OnceLock;
 
 /// Bundled so the window looks the same on every system.
@@ -267,6 +267,13 @@ fn kit(tokens: &Colors, radius: &Radii) -> Kit {
     c.danger.fg = Tone::Failed.text();
     c.danger.icon = tokens.danger;
     c.danger.border = tokens.danger;
+
+    // Switched off, a switch is nearly as dark as its card, so it needs an edge.
+    kit.metrics.switch_look = Some(SwitchLook {
+        track_border: 1.0,
+        track_border_off: tokens.border_control,
+        ..SwitchLook::flat(&kit)
+    });
 
     kit.ring = Some(|c| c.border_strong);
     let outline = vec![Shadow {
