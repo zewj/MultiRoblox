@@ -928,6 +928,21 @@ fn clients_in_the_background_are_slowed_down_until_we_quit() {
 }
 
 #[test]
+fn a_client_that_closed_early_leaves_the_next_window_to_its_own_launch() {
+    let mut mock = MockBackend::new();
+    // Gone in the same scan that sees the second client for the first time.
+    mock.script(Outcome::ClosesEarly {
+        after: secs(2),
+        code: 1,
+    });
+    let mut rig = Rig::new(mock);
+    // Windows doesn't say which process a link started.
+    rig.send(UiCommand::Launch(places(&[1, 2])));
+    rig.run(secs(20));
+    assert_eq!(rig.states(), ["Failed", "Running"]);
+}
+
+#[test]
 fn a_report_leaves_the_clients_as_they_are() {
     for on in [true, false] {
         let mut mock = MockBackend::new();

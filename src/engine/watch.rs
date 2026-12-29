@@ -164,8 +164,10 @@ impl<B: Backend> Engine<B> {
                 .iter()
                 .find(|row| row.waits_for(process.pid))
                 .or_else(|| {
+                    // One that lost its process may get another from an updater, but only after
+                    // the launches that haven't seen theirs yet.
                     let waiting = self.rows.iter().filter(|row| row.waits_for_process());
-                    waiting.min_by_key(|row| row.launch)
+                    waiting.min_by_key(|row| (row.lost.is_some(), row.launch))
                 })
                 .map(|row| row.id);
             self.welcome(owner, process);

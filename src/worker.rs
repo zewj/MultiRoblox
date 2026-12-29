@@ -102,14 +102,14 @@ pub fn start<B: Backend>(
             // The Roblox lock belongs to the thread that creates it, so the backend is made here.
             run(
                 Engine::new(make(), loaded, log, end.cancel.clone()),
-                &end,
+                end,
                 wake,
             );
         })?;
     Ok((link, Finished(finished)))
 }
 
-fn run<B: Backend>(mut engine: Engine<B>, end: &WorkerEnd, wake: impl Fn()) {
+fn run<B: Backend>(mut engine: Engine<B>, end: WorkerEnd, wake: impl Fn()) {
     let started = Instant::now();
     'work: loop {
         engine.tick(started.elapsed());
