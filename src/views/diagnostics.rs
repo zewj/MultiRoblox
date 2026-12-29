@@ -285,7 +285,7 @@ fn lock(s: &Ui) -> El {
         )
     };
     let take = || {
-        let button = Button::new("Take lock").icon(&icons::LOCK);
+        let button = Button::new("Take the lock").icon(&icons::LOCK);
         switch(
             button.help("Every launch opens its own window again."),
             true,
@@ -296,7 +296,7 @@ fn lock(s: &Ui) -> El {
             let scanned = s.audit.as_ref().map(|audit| audit.scanned_at);
             let held = scanned.and_then(|now| (now - *since).to_std().ok());
             let held = held.map_or(String::new(), |held| format!(" ({})", fmt_duration(held)));
-            let release = Button::new("Release lock").icon(&icons::UNLOCK);
+            let release = Button::new("Release the lock").icon(&icons::UNLOCK);
             let client_open = s
                 .audit
                 .as_ref()
@@ -304,7 +304,7 @@ fn lock(s: &Ui) -> El {
             let after = if client_open {
                 "An open client takes it at once. You only get it back when every client is closed."
             } else {
-                "Roblox goes back to one window until you take the lock again."
+                "Roblox goes back to one window until you take the lock again or launch from here."
             };
             vec![
                 fact(

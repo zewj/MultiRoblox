@@ -176,7 +176,7 @@ fn header(s: &Ui, room: Room) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], t.c.border_subtle)
         .child(fixed(CHECK).h_full().role("columnheader").child(tick(
             "check-all",
-            "Check every shown client",
+            "Select all shown clients",
             all,
             |s, _| s.toggle_shown_rows(),
         )))
@@ -307,7 +307,7 @@ fn client(s: &Ui, row: &Row, room: Room, height: f32) -> El {
         .on_key(move |s: &mut Ui, event, tx| on_row_key(s, id, event, tx))
         .child(fixed(CHECK).h_full().role("gridcell").child(tick(
             &format!("check-{id}"),
-            &format!("Check {}", view.label),
+            &format!("Select {}", view.label),
             Some(checked),
             move |s, tx| toggle(s, id, tx),
         )))
@@ -505,13 +505,13 @@ fn bulk_bar(s: &Ui, checked: usize) -> El {
         s.rows
             .checked_where(fits)
             .is_empty()
-            .then_some("None of the checked clients is running")
+            .then_some("None of the selected clients is running")
     };
     let rise = Transition::offset(0.0, BAR).springs(SpringPair::new(SPRING_LAYOUT, SPRING_SNAP));
     row()
         .key("bulk-bar")
         .role("toolbar")
-        .label("Checked clients")
+        .label("Selected clients")
         .pin(Some(1.0), None, Some(1.0), Some(1.0))
         // Over the rows while they still make room for it.
         .paint_order(1)
@@ -523,7 +523,7 @@ fn bulk_bar(s: &Ui, checked: usize) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], t.c.border_subtle)
         .transition(rise)
         .child(
-            text(format!("{checked} checked"))
+            text(format!("{checked} selected"))
                 .font(t.ty.small_number)
                 .color(t.c.text_primary)
                 .pr(t.space.sm)
@@ -799,7 +799,7 @@ pub mod tests {
         let first = rect(&rt, "client-1");
         assert!(!shows(&rt, "bulk-bar"));
         click(&mut rt, "check-all");
-        assert!(says(&rt, "6 checked"));
+        assert!(says(&rt, "6 selected"));
         assert_eq!(rect(&rt, "client-1"), first, "the table stays put");
         for (key, command) in [
             ("launch-selected", UiCommand::Restart(vec![5, 6])),

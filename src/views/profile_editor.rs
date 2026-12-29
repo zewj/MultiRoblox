@@ -532,8 +532,8 @@ fn arrange(s: &Ui, form: &ProfileForm) -> El {
     let layout = s.config.rules.tile_layout.label().to_lowercase();
     form::toggle(
         "profile-tile",
-        "Arrange the windows afterwards",
-        &format!("Uses the {layout} layout from Queue & rules."),
+        "Arrange windows when done",
+        &format!("Moves every open client into the {layout} layout from Queue & rules."),
         form.profile.tile,
         None,
         |s, on, _| {
@@ -582,7 +582,7 @@ fn player(form: &ProfileForm) -> El {
 
 fn notes(form: &ProfileForm) -> El {
     let field = Field::Notes;
-    let hint = "Leave out passwords and login cookies. MultiRoblox won't save them.";
+    let hint = "Leave out passwords and login cookies. Notes are saved as plain text.";
     let error = form.error(field);
     let area = TextArea::new(&form.notes)
         .label(field.label())
@@ -600,7 +600,7 @@ fn notes(form: &ProfileForm) -> El {
 }
 
 fn arguments(form: &ProfileForm) -> El {
-    let hint = "Passed to Roblox when it starts. Quotes keep words together.";
+    let hint = "Passed to Roblox when it starts, without Bloxstrap or similar launchers. Quotes keep words together.";
     let input = input(form, Field::Args, &form.args, hint);
     labeled(form, Field::Args, hint, input)
 }

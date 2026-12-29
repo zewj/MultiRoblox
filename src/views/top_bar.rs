@@ -105,7 +105,7 @@ fn watcher(s: &Ui) -> El {
         (
             Tone::Stopped,
             "Watcher paused",
-            "The list only changes when you press Refresh. Press to watch again.",
+            "Clients that open, close or crash go unnoticed until you press Refresh. Press to watch again.",
         )
     };
     let track = el()
@@ -327,7 +327,7 @@ mod tests {
     fn every_action_works_or_says_why_not() {
         let (mut rt, end) = open(WIDE, |_| ());
         for (key, why) in [
-            ("top-launch-selected", "Check one or more clients"),
+            ("top-launch-selected", "Select one or more clients"),
             ("top-kill-all", "Still looking"),
         ] {
             assert!(help(&rt, key).starts_with(why), "{}", help(&rt, key));

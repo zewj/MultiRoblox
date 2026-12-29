@@ -234,26 +234,29 @@ impl Ui {
         redraw
     }
 
-    fn send(&mut self, command: UiCommand, tx: &mut Tx) {
-        if let Err(error) = self.link.send(command) {
-            let (cause, code) = match error {
-                SendError::Busy => (
-                    "It is waiting for Windows to answer. Try again in a moment.",
-                    "WORKER_BUSY",
-                ),
-                SendError::Stopped => (
-                    "Quit MultiRoblox and start it again. Your Roblox windows stay open.",
-                    "WORKER_STOPPED",
-                ),
-            };
-            let error = ErrorInfo {
-                summary: error.to_string(),
-                cause: cause.into(),
-                code: code.into(),
-                recovery: None,
-            };
-            self.toasts.push(Notice::Error(error), tx.clock());
-        }
+    /// Returns whether the command is on its way. If not, a message says why.
+    fn send(&mut self, command: UiCommand, tx: &mut Tx) -> bool {
+        let Err(error) = self.link.send(command) else {
+            return true;
+        };
+        let (cause, code) = match error {
+            SendError::Busy => (
+                "It is waiting for Windows to answer. Try again in a moment.",
+                "WORKER_BUSY",
+            ),
+            SendError::Stopped => (
+                "Quit MultiRoblox and start it again. Your Roblox windows stay open.",
+                "WORKER_STOPPED",
+            ),
+        };
+        let error = ErrorInfo {
+            summary: error.to_string(),
+            cause: cause.into(),
+            code: code.into(),
+            recovery: None,
+        };
+        self.toasts.push(Notice::Error(error), tx.clock());
+        false
     }
 
     // The window and the end of the program.
@@ -306,8 +309,7 @@ impl Ui {
     // Clients.
 
     pub fn refresh(&mut self, tx: &mut Tx) {
-        self.refreshing = true;
-        self.send(UiCommand::Refresh, tx);
+        self.refreshing = self.send(UiCommand::Refresh, tx);
     }
 
     pub fn inspect(&mut self, id: InstanceId) {
@@ -367,14 +369,14 @@ impl Ui {
         if self.page == Page::Profiles {
             self.checked_profiles
                 .is_empty()
-                .then_some("Check one or more profiles first")
+                .then_some("Select one or more profiles first")
         } else if self.rows.checked().is_empty() {
-            Some("Check one or more clients that have closed first")
+            Some("Select one or more clients that have closed first")
         } else {
             self.rows
                 .checked_where(InstanceState::is_finished)
                 .is_empty()
-                .then_some("The checked clients are already running")
+                .then_some("The selected clients are already running")
         }
     }
 
@@ -514,7 +516,7 @@ impl Ui {
             ..FileDialogOptions::new().filter("JSON report", &["json"])
         };
         tx.save_file(options, |s: &mut Ui, picked, tx| match picked {
-            Ok(Some(path)) => s.send(UiCommand::Export(path), tx),
+            Ok(Some(path)) => _ = s.send(UiCommand::Export(path), tx),
             Ok(None) => {}
             Err(error) => s.dialog_failed(&error, Recovery::ExportAgain, tx),
         });
@@ -746,6 +748,7 @@ mod tests {
             panic!("one toast")
         };
         assert!(matches!(&toast.notice, Notice::Error(error) if error.code == "WORKER_STOPPED"));
+        assert!(!s.refreshing, "no answer will come");
     }
 
     #[test]
@@ -763,7 +766,7 @@ mod tests {
         s.toggle_row(1);
         assert_eq!(
             s.launch_checked_blocked(),
-            Some("The checked clients are already running")
+            Some("The selected clients are already running")
         );
         s.toggle_row(2);
         assert_eq!(s.launch_checked_blocked(), None);

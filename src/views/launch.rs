@@ -514,11 +514,11 @@ fn numbers(numbers: &Numbers) -> El {
 pub fn view(s: &Ui, form: &LaunchForm, room: Room, layer: &mut Vec<El>) -> El {
     let ready = form.order(s, false);
     let why = ready.as_ref().err().map(String::as_str);
-    let layout = s.config.rules.tile_layout.label();
+    let layout = s.config.rules.tile_layout.label().to_lowercase();
     let tile = form::toggle(
         "launch-tile",
         "Arrange windows when done",
-        &format!("{layout} layout, once all of them are open."),
+        &format!("Moves every open client into the {layout} layout once these are open."),
         form.numbers().tile,
         None,
         |s, on, _| {

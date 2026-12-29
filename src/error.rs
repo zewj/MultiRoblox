@@ -89,7 +89,7 @@ impl BackendError {
         match self {
             BackendError::Os { action, code } => match (*code, action) {
                 (ERROR_ACCESS_DENIED, Action::CreateLock) => {
-                    "A program running as administrator owns the lock. Close it, or run MultiRoblox as administrator."
+                    "A program running as administrator owns the lock. Close it, and MultiRoblox takes the lock by itself."
                 }
                 (
                     ERROR_ACCESS_DENIED,
@@ -103,7 +103,7 @@ impl BackendError {
                 (ERROR_FILE_NOT_FOUND | ERROR_NO_ASSOCIATION, Action::OpenLink) => {
                     "Windows has no program registered for it. Reinstalling Roblox usually fixes this."
                 }
-                _ => "Windows reported an error. The code below says which one.",
+                _ => "Windows reported an error. The code says which one.",
             },
             BackendError::File { kind, .. } => match kind {
                 io::ErrorKind::PermissionDenied => {
@@ -111,7 +111,7 @@ impl BackendError {
                 }
                 io::ErrorKind::NotFound => "The file or folder doesn't exist anymore.",
                 io::ErrorKind::StorageFull => "The drive is full.",
-                _ => "The drive or folder didn't accept the request. The code below says why.",
+                _ => "The drive or folder didn't accept the request. The code says why.",
             },
             BackendError::LockHeldByRoblox => {
                 "Roblox was open while MultiRoblox didn't have the lock. Close every Roblox window and MultiRoblox takes the lock by itself."
@@ -129,7 +129,7 @@ impl BackendError {
                 "Windows blocks focus changes while another program has the keyboard. Click the window in the taskbar instead."
             }
             BackendError::ClientMissing => {
-                "Roblox updates move the player to a new folder, so a fixed path stops working. Pick it again, or clear the path to find it automatically."
+                "Roblox updates move the player to a new folder, so a fixed path stops working. Choose it again, or press \"Find automatically\" in Settings."
             }
             BackendError::ProfilePlayerMissing => {
                 "Roblox updates move the player to a new folder, so a fixed path stops working. Edit the profile and choose the player again, or go back to the one from Settings."

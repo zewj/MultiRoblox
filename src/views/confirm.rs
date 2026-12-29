@@ -71,7 +71,7 @@ pub fn kill_all(s: &Ui, room: Room) -> El {
     let ending = match open {
         0 => "No client is open right now.".to_owned(),
         n => format!(
-            "{} {} ended straight away, without being asked to close. What a game hasn't saved is lost.",
+            "{} {} ended right away, without being asked to close. What a game hasn't saved is lost.",
             util::count(n, "client"),
             is_are(n)
         ),
@@ -176,7 +176,7 @@ mod tests {
         let (rt, _end) = open(WIDE, scenes::confirm_kill_all);
         let seen = words(&rt);
         for expected in [
-            "4 clients are ended straight away",
+            "4 clients are ended right away",
             "1 client opened outside MultiRoblox is included.",
             "1 window still waiting to open is cancelled.",
         ] {

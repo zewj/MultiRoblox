@@ -113,9 +113,9 @@ fn severity_chip(s: &Ui, severity: Severity) -> El {
 pub fn filters(s: &Ui, short: bool) -> El {
     let t = theme();
     let (all, checked) = if short {
-        ("All", "Checked")
+        ("All", "Selected")
     } else {
-        ("All clients", "Checked clients")
+        ("All clients", "Selected clients")
     };
     let amount = s.rows.checked().len();
     let scope = form::choices(
@@ -131,7 +131,7 @@ pub fn filters(s: &Ui, short: bool) -> El {
             s.update_log();
         },
     )
-    .description(format!("{} checked", util::count(amount, "client")));
+    .description(format!("{} selected", util::count(amount, "client")));
     let search = form::search(
         LOG_SEARCH,
         "Search the log",
@@ -322,12 +322,12 @@ fn nothing(s: &Ui) -> El {
         .children(reset)
 }
 
-/// Explains why "Checked clients" hides nothing while no client is checked.
+/// Explains why "Selected clients" hides nothing while no client is checked.
 pub fn scope_note(s: &Ui) -> Option<El> {
     (s.log.checked_only && s.rows.checked().is_empty()).then(|| {
         form::note(
             &icons::INFO,
-            "No client is checked on the Instances page, so lines about all of them are shown.",
+            "No client is selected on the Instances page, so lines about all of them are shown.",
         )
     })
 }
@@ -400,7 +400,7 @@ pub mod tests {
         assert!(shows(&rt, LIST) && !shows(&rt, "log-empty"));
         assert_eq!(shown(&mut rt), all);
 
-        rt.click_by_role("radio", "Checked clients");
+        rt.click_by_role("radio", "Selected clients");
         settle(&mut rt);
         assert_eq!(shown(&mut rt), all, "nothing is checked");
         assert!(read(&mut rt, |s| scope_note(s).is_some()));

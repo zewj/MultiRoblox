@@ -232,7 +232,7 @@ mod tests {
         ] {
             assert_eq!(rt.find_all_by_role("button", name).len(), 1, "{name}");
         }
-        assert_eq!(rt.find_all_by_role("checkbox", "Check Main").len(), 1);
+        assert_eq!(rt.find_all_by_role("checkbox", "Select Main").len(), 1);
     }
 
     #[test]

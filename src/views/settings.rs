@@ -23,10 +23,7 @@ const SHORTCUTS: [(&[&str], &str); 4] = [
     ),
     (&["F5"], "Refresh the client list"),
     (&["Ctrl", "`"], "Open or close the log drawer"),
-    (
-        &["Esc"],
-        "Close whatever is on top, or uncheck the checked rows",
-    ),
+    (&["Esc"], "Close whatever is on top, or clear the selection"),
 ];
 
 pub fn view(s: &Ui, cx: &mut Cx<Ui>, room: Room, _layer: &mut Vec<El>) -> El {

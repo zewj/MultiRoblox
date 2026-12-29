@@ -223,7 +223,7 @@ fn profile_row(s: &Ui, profile: &Profile, narrow: bool) -> El {
         row()
             .gap(t.space.xs)
             .center_y()
-            .help("Arranges the windows once they are open")
+            .help("Arranges every open client once these are open")
             .child(
                 icon(layout_icon(layout), 13.0)
                     .color(t.c.icon_muted)
