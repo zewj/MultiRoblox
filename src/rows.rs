@@ -1,6 +1,6 @@
 //! The client table's model: search, filter, sorting and which rows are checked.
 
-use crate::backend::InstanceView;
+use crate::backend::{InstanceView, Retry};
 use crate::instance::{InstanceId, InstanceState};
 use crate::util::{fmt_bytes, fmt_duration};
 use rune::TextEdit;
@@ -9,6 +9,42 @@ use std::collections::HashSet;
 
 /// Shown where a value isn't known.
 pub const UNKNOWN: &str = "–";
+
+/// Why a client isn't running any more.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ending {
+    pub words: String,
+    /// What the words leave out.
+    pub detail: Option<String>,
+}
+
+impl Ending {
+    fn of(view: &InstanceView) -> Option<Self> {
+        let (words, detail) = match &view.state {
+            InstanceState::Exited(exit) => (exit.describe(), None),
+            InstanceState::Failed(error) => {
+                let detail = format!("{}. {}", error.summary, error.cause);
+                (error.summary.clone(), Some(detail))
+            }
+            InstanceState::Idle
+            | InstanceState::Queued
+            | InstanceState::PreparingLock
+            | InstanceState::Spawning
+            | InstanceState::Running
+            | InstanceState::Stopping => return None,
+        };
+        let Some(Retry { attempt, of }) = view.retry else {
+            return Some(Self { words, detail });
+        };
+        let why = detail.unwrap_or_else(|| format!("{words}."));
+        Some(Self {
+            words: format!("Trying again soon ({attempt} of {of})"),
+            detail: Some(format!(
+                "{why} MultiRoblox starts it again by itself, attempt {attempt} of {of}."
+            )),
+        })
+    }
+}
 
 /// A client with its values written out, so drawing it formats nothing.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +55,7 @@ pub struct Row {
     pub uptime: String,
     pub memory: String,
     pub cpu: String,
+    pub ending: Option<Ending>,
     /// What search looks through, in lower case.
     haystack: String,
 }
@@ -34,6 +71,7 @@ impl Row {
             uptime: or_unknown(view.uptime.map(fmt_duration)),
             memory: or_unknown(view.memory.map(fmt_bytes)),
             cpu: or_unknown(view.cpu.map(|cpu| format!("{cpu:.1}%"))),
+            ending: Ending::of(&view),
             haystack: haystack.to_lowercase(),
             pid,
             view,
@@ -93,16 +131,18 @@ pub enum SortKey {
     Name,
     Pid,
     State,
+    Place,
     Uptime,
     Memory,
 }
 
 impl SortKey {
-    pub const ALL: [SortKey; 6] = [
+    pub const ALL: [SortKey; 7] = [
         SortKey::Added,
         SortKey::Name,
         SortKey::Pid,
         SortKey::State,
+        SortKey::Place,
         SortKey::Uptime,
         SortKey::Memory,
     ];
@@ -113,13 +153,14 @@ impl SortKey {
             SortKey::Name => "Name",
             SortKey::Pid => "PID",
             SortKey::State => "State",
+            SortKey::Place => "Place",
             SortKey::Uptime => "Uptime",
             SortKey::Memory => "Memory",
         }
     }
 
     /// Someone who sorts by memory is looking for the biggest one.
-    fn starts_descending(self) -> bool {
+    pub fn starts_descending(self) -> bool {
         matches!(self, SortKey::Uptime | SortKey::Memory)
     }
 
@@ -143,6 +184,7 @@ impl SortKey {
             SortKey::Name => directed(a.label.to_lowercase().cmp(&b.label.to_lowercase())),
             SortKey::Pid => known(a.pid, b.pid, directed),
             SortKey::State => directed(rank(&a.state).cmp(&rank(&b.state))),
+            SortKey::Place => known(a.place.as_deref(), b.place.as_deref(), directed),
             SortKey::Uptime => known(a.uptime, b.uptime, directed),
             SortKey::Memory => known(a.memory, b.memory, directed),
         }
@@ -463,6 +505,9 @@ mod tests {
         assert_eq!(shown(&rows), [2, 5, 1, 4, 3], "capitals don't matter");
         rows.sort_by(SortKey::State);
         assert_eq!(shown(&rows), [1, 2, 3, 5, 4]);
+        rows.sort_by(SortKey::Place);
+        rows.sort_by(SortKey::Place);
+        assert_eq!(shown(&rows), [1, 2, 3, 4, 5], "no place is last both ways");
         rows.sort_by(SortKey::Added);
         rows.sort_by(SortKey::Added);
         assert_eq!(shown(&rows), [5, 4, 3, 2, 1]);
@@ -503,6 +548,27 @@ mod tests {
         assert_eq!(rows.totals().cpu.as_deref(), Some("10.5%"));
         rows.set(vec![client(4, "Old one", exited())]);
         assert_eq!(rows.totals().memory, None);
+    }
+
+    #[test]
+    fn endings_say_why_and_what_happens_next() {
+        let mut rows = table();
+        let ending = |rows: &Rows, id| rows.get(id).unwrap().ending.clone();
+        assert_eq!(ending(&rows, 1), None);
+        assert_eq!(ending(&rows, 3), None);
+        assert_eq!(ending(&rows, 4).unwrap().words, "Closed, exit code 0");
+        let broken = ending(&rows, 5).unwrap();
+        assert_eq!(broken.words, "No Roblox window opened within 60 seconds");
+        assert!(broken.detail.unwrap().starts_with(&broken.words));
+
+        rows.set(vec![InstanceView {
+            retry: Some(Retry { attempt: 2, of: 3 }),
+            ..client(4, "Old one", exited())
+        }]);
+        let coming = ending(&rows, 4).unwrap();
+        assert_eq!(coming.words, "Trying again soon (2 of 3)");
+        let detail = coming.detail.unwrap();
+        assert!(detail.starts_with("Closed, exit code 0. "), "{detail}");
     }
 
     #[test]

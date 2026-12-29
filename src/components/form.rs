@@ -3,7 +3,7 @@
 use crate::motion::SPRING_SNAP;
 use crate::state::Ui;
 use crate::theme::theme;
-use rune::{El, Icon, TextEdit, Tx, col, icon, row, text};
+use rune::{El, Icon, Key, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{
     NumberField, NumberFieldState, SegmentedControl, SegmentedLook, Select, SelectAppearance,
     Switch, TextInput,
@@ -123,14 +123,24 @@ pub fn search(
     key: &str,
     label: &str,
     value: &TextEdit,
-    edit: impl for<'a> Fn(&'a mut Ui) -> &'a mut TextEdit + 'static,
-    changed: impl Fn(&mut Ui, &mut Tx) + 'static,
+    edit: impl for<'a> Fn(&'a mut Ui) -> &'a mut TextEdit + Copy + 'static,
+    changed: impl Fn(&mut Ui, &mut Tx) + Copy + 'static,
 ) -> El {
     let mut input = text_input(label, label, value, edit)
         .leading_icon(&super::icons::SEARCH)
+        // Escape closes what is open here too. Only when nothing is does it leave the field.
+        .on_key_preview(|s: &mut Ui, event, _| event.key == Key::Escape && s.escape())
         .on_change(changed);
     if !value.text.is_empty() {
-        input = input.clear_button();
+        let field = key.to_owned();
+        input = input
+            .clear_button()
+            .clear_button_label("Clear the search")
+            .on_action(move |s: &mut Ui, tx| {
+                edit(s).clear();
+                changed(s, tx);
+                tx.focus(field.as_str(), false);
+            });
     }
     input.build(&theme().kit).key(key)
 }
@@ -239,14 +249,17 @@ pub fn choices(
             } else {
                 t.c.text_muted
             };
-            control = control.trailing(
-                i,
-                text(count.to_string())
-                    .font(t.ty.small_number)
-                    .color(ink)
-                    .motion(SPRING_SNAP)
-                    .a11y_hidden(),
-            );
+            let count = count.to_string();
+            control = control
+                .trailing(
+                    i,
+                    text(count.as_str())
+                        .font(t.ty.small_number)
+                        .color(ink)
+                        .motion(SPRING_SNAP)
+                        .a11y_hidden(),
+                )
+                .description(i, count);
         }
     }
     control.on_pick(pick).build(&t.kit)
@@ -268,6 +281,7 @@ pub fn select(
         .appearance(SelectAppearance::Field)
         .match_trigger_width()
         .menu_min_width(160.0)
+        .max_height(320.0)
         .press_on_return(true)
         .open(s.open_menu == Some(key))
         .on_toggle(move |s: &mut Ui| {

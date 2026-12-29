@@ -95,6 +95,15 @@ impl LogView {
         self.lines.back()
     }
 
+    /// The newest warning or error, or else the newest line.
+    pub fn last_notable(&self) -> Option<&LogLine> {
+        self.lines
+            .iter()
+            .rev()
+            .find(|line| line.severity != Severity::Info)
+            .or(self.lines.back())
+    }
+
     pub fn count(&self, severity: Severity) -> usize {
         self.counts[severity as usize]
     }
@@ -207,13 +216,20 @@ mod tests {
     }
 
     #[test]
+    fn the_last_problem_outranks_newer_chatter() {
+        let log = log();
+        assert_eq!(log.last().map(|line| line.seq), Some(4));
+        assert_eq!(log.last_notable().map(|line| line.seq), Some(3));
+    }
+
+    #[test]
     fn counts_cover_every_line_whatever_the_filters_hide() {
         let mut log = log();
         log.toggle(Severity::Error, &HashSet::new());
         assert_eq!(Severity::ALL.map(|severity| log.count(severity)), [3, 0, 1]);
         log.clear();
         assert_eq!(Severity::ALL.map(|severity| log.count(severity)), [0; 3]);
-        assert!(log.is_empty() && log.last().is_none());
+        assert!(log.is_empty() && log.last_notable().is_none());
     }
 
     #[test]
