@@ -227,7 +227,12 @@ impl<B: Backend> Engine<B> {
                     }
                     BackendError::ClientMissing => {
                         self.check_player();
-                        (error, Recovery::ChoosePlayer)
+                        // An update that moved it just now has put it somewhere we find it.
+                        let recovery = match &self.player {
+                            Some(player) if player.is_missing() => Recovery::ChoosePlayer,
+                            _ => Recovery::Relaunch(id),
+                        };
+                        (error, recovery)
                     }
                     _ => (error, Recovery::Relaunch(id)),
                 };

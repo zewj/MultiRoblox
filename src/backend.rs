@@ -83,6 +83,15 @@ pub enum PlayerStatus {
     Missing,
 }
 
+impl PlayerStatus {
+    pub fn is_missing(&self) -> bool {
+        match self {
+            PlayerStatus::ChosenMissing(_) | PlayerStatus::Missing => true,
+            PlayerStatus::Chosen(_) | PlayerStatus::Found(_) | PlayerStatus::HandlerOnly => false,
+        }
+    }
+}
+
 /// Every call may block, so only the worker thread makes them.
 pub trait Backend: 'static {
     fn is_elevated(&self) -> bool;

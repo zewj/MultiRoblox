@@ -173,12 +173,13 @@ impl Ui {
             UiEvent::Elevated(elevated) => changed(&mut self.elevated, Some(elevated)),
             UiEvent::Player(player) => {
                 let redraw = changed(&mut self.player, Some(player));
-                self.settle_toasts(now);
+                // It says nothing about clients, whose own news may still be on its way.
+                self.settle_toasts(|recovery| recovery == Recovery::ChoosePlayer, now);
                 redraw
             }
             UiEvent::Snapshot(snapshot) => {
                 let redraw = self.take_snapshot(*snapshot);
-                self.settle_toasts(now);
+                self.settle_toasts(|_| true, now);
                 redraw
             }
             UiEvent::Audit(audit) => {
@@ -507,10 +508,10 @@ impl Ui {
             Recovery::Relaunch(id) => !client(id, InstanceState::is_finished),
             Recovery::Stop(id) => !client(id, InstanceState::can_stop),
             Recovery::TakeLock => matches!(self.lock, LockStatus::Held { .. }),
-            Recovery::ChoosePlayer => matches!(
-                self.player,
-                Some(PlayerStatus::Chosen(_) | PlayerStatus::Found(_) | PlayerStatus::HandlerOnly)
-            ),
+            Recovery::ChoosePlayer => self
+                .player
+                .as_ref()
+                .is_some_and(|player| !player.is_missing()),
             Recovery::SaveSettings
             | Recovery::Refresh
             | Recovery::OpenLogs
@@ -519,9 +520,9 @@ impl Ui {
         }
     }
 
-    fn settle_toasts(&mut self, now: f64) {
+    fn settle_toasts(&mut self, known: impl Fn(Recovery) -> bool, now: f64) {
         let mut toasts = std::mem::take(&mut self.toasts);
-        toasts.settle(|recovery| self.is_settled(recovery), now);
+        toasts.settle(|recovery| known(recovery) && self.is_settled(recovery), now);
         self.toasts = toasts;
     }
 
@@ -832,6 +833,25 @@ mod tests {
             sent(&end).is_empty(),
             "a late press must not close it again"
         );
+    }
+
+    #[test]
+    fn news_about_the_player_leaves_errors_about_clients_alone() {
+        let (mut s, _end) = ui();
+        s.apply(snapshot(vec![client(1, InstanceState::Stopping)]), 0.0);
+        let refused = BackendError::StillRunning.info(Some(Recovery::Stop(1)));
+        s.apply(UiEvent::Notice(Notice::Error(refused)), 0.0);
+        // The client runs on, but that snapshot is still on its way.
+        s.apply(UiEvent::Player(PlayerStatus::Missing), 0.0);
+        s.apply(snapshot(vec![client(1, InstanceState::Running)]), 0.0);
+        assert!(!s.toasts.expire(100.0));
+
+        let missing = BackendError::ClientMissing.info(Some(Recovery::ChoosePlayer));
+        s.apply(UiEvent::Notice(Notice::Error(missing)), 100.0);
+        assert!(!s.toasts.expire(200.0));
+        s.apply(UiEvent::Player(PlayerStatus::HandlerOnly), 200.0);
+        assert!(s.toasts.expire(200.0));
+        assert_eq!(s.toasts.list().len(), 1);
     }
 
     #[test]

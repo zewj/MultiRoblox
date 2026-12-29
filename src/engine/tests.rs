@@ -260,23 +260,22 @@ fn one_failed_launch_leaves_the_others_alone() {
 
 #[test]
 fn a_missing_player_is_chosen_where_its_path_was_set() {
-    for (own, summary, recovery) in [
-        (
-            None,
-            "Roblox #1: The Roblox player wasn't found at that path",
-            Recovery::ChoosePlayer,
-        ),
-        (
-            Some(PathBuf::from("C:/Old/RobloxPlayerBeta.exe")),
-            "Roblox #1: The player chosen in its profile wasn't found",
-            Recovery::OpenProfiles,
-        ),
+    let missing = "Roblox #1: The Roblox player wasn't found at that path";
+    let own = "Roblox #1: The player chosen in its profile wasn't found";
+    let old = PathBuf::from("C:/Old/RobloxPlayerBeta.exe");
+    let moved = PlayerStatus::Found("C:/New/RobloxPlayerBeta.exe".into());
+    for (exe, player, summary, recovery) in [
+        (None, PlayerStatus::Missing, missing, Recovery::ChoosePlayer),
+        // Roblox updated itself during the launch.
+        (None, moved.clone(), missing, Recovery::Relaunch(1)),
+        (Some(old), moved, own, Recovery::OpenProfiles),
     ] {
         let mut mock = MockBackend::new();
         mock.script(Outcome::Refused(BackendError::ClientMissing));
+        mock.player = player;
         let mut rig = Rig::new(mock);
         let plan = LaunchPlan {
-            exe: own,
+            exe,
             ..LaunchPlan::default()
         };
         rig.send(UiCommand::Launch(LaunchOrder {
