@@ -27,7 +27,7 @@ enum Plan<'a> {
         args: Vec<&'a str>,
     },
     /// Leave it to the program registered for Roblox links.
-    Handler(&'a str),
+    Handler(String),
 }
 
 /// Returns the process when we started it ourselves.
@@ -61,12 +61,22 @@ fn plan(
         None => newest(),
     };
     let Some(exe) = exe else {
-        return Ok(Plan::Handler(link.unwrap_or("roblox://")));
+        return Ok(Plan::Handler(one_argument(link.unwrap_or("roblox://"))));
     };
     let mut args = vec!["--app"];
     args.extend(link.into_iter().flat_map(|link| ["--deeplink", link]));
     args.extend(request.args.iter().map(String::as_str));
     Ok(Plan::Run { exe, args })
+}
+
+/// Windows copies a link into the handler's command line as it is, where a space or a quote would
+/// start another argument.
+fn one_argument(link: &str) -> String {
+    let encode = |c| match c {
+        '\0'..=' ' | '"' | '\\' => format!("%{:02X}", u32::from(c)),
+        _ => c.to_string(),
+    };
+    link.chars().map(encode).collect()
 }
 
 fn run(exe: &Path, args: &[&str]) -> Result<Child, BackendError> {
@@ -156,7 +166,7 @@ mod tests {
                     exe.display().to_string(),
                     args.into_iter().map(str::to_owned).collect(),
                 ),
-                Plan::Handler(link) => ("handler".to_owned(), vec![link.to_owned()]),
+                Plan::Handler(link) => ("handler".to_owned(), vec![link]),
             })
         }
     }
@@ -318,5 +328,19 @@ mod tests {
             assert!(player.is_file());
             assert!(player.ends_with(PLAYER));
         }
+    }
+
+    #[test]
+    fn a_link_stays_one_argument_for_the_handler() {
+        let raw = r#"roblox://placeId=1&launchData={"a":"b c"} --content D:\x"#;
+        let target = Target::Link(raw.into());
+        let request = LaunchRequest {
+            target: &target,
+            exe: None,
+            args: &[],
+            use_protocol_handler: true,
+        };
+        let one = "roblox://placeId=1&launchData={%22a%22:%22b%20c%22}%20--content%20D:%5Cx";
+        assert_eq!(plan(request, || None), Ok(Plan::Handler(one.into())));
     }
 }

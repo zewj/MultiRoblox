@@ -283,6 +283,8 @@ fn profile_field(s: &Ui, form: &LaunchForm, layer: &mut Vec<El>) -> El {
         .current(current.as_deref())
         .appearance(SelectAppearance::Field)
         .fill()
+        .match_trigger_width()
+        .max_height(320.0)
         .press_on_return(true)
         .open(s.open_menu == Some(PROFILE))
         .on_toggle(|s: &mut Ui| {
@@ -689,6 +691,23 @@ mod tests {
         let link = Some("roblox://placeId=920587237&linkCode=555");
         let plans = vec![plan(Some("Trading 1"), link), plan(Some("Trading 2"), link)];
         assert_eq!(sent(&end), [UiCommand::Launch(order(plans, 2000))]);
+    }
+
+    #[test]
+    fn the_list_of_profiles_is_as_wide_as_its_field() {
+        let (mut rt, _end) = open(WIDE, scenes::launch_dialog);
+        choose(&mut rt, What::Profile);
+        click(&mut rt, "launch-profile-trigger");
+        let all = rt.elements();
+        let across = |key: &str| {
+            let found = all.iter().find(|e| e.key.as_deref() == Some(key));
+            let [x, _, w, _] = found.expect(key).rect;
+            (x, w)
+        };
+        assert_eq!(
+            across("launch-profile-content"),
+            across("launch-profile-trigger")
+        );
     }
 
     #[test]

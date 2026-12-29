@@ -20,7 +20,7 @@ use crate::worker::{Finished, Link, SendError};
 use rune::{FileDialogError, FileDialogOptions, Tray, Tx, WindowHandle};
 use std::collections::HashSet;
 use std::mem::discriminant;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
@@ -103,6 +103,8 @@ pub struct Ui {
     pub modal: Option<Modal>,
     pub open_menu: Option<&'static str>,
     pub drawer: Drawer,
+    /// No window is open, only the tray icon is there.
+    pub closed: bool,
     pub checked_profiles: HashSet<ProfileId>,
     pub rules: RulesForm,
     quit: bool,
@@ -142,6 +144,7 @@ impl Ui {
             modal: None,
             open_menu: None,
             drawer: Drawer::default(),
+            closed: false,
             checked_profiles: HashSet::new(),
             quit: false,
         }
@@ -154,9 +157,12 @@ impl Ui {
         while let Some(event) = self.link.next_event() {
             redraw |= self.apply(event, now);
         }
-        redraw |= self.toasts.expire(now);
-        if let Some(due) = self.toasts.next_due() {
-            tx.wake_at(due);
+        // Nobody sees a message while the window is closed, so it waits.
+        if !self.closed {
+            redraw |= self.toasts.expire(now);
+            if let Some(due) = self.toasts.next_due() {
+                tx.wake_at(due);
+            }
         }
         if self.quit {
             tx.quit();
@@ -195,11 +201,13 @@ impl Ui {
                 self.toasts.push(notice, now);
                 true
             }
-            UiEvent::Autostart(on) => changed(&mut self.config.behaviour.start_with_windows, on),
+            UiEvent::Autostart(on) => changed(&mut self.config.behavior.start_with_windows, on),
             UiEvent::QuitRequested => {
                 self.quit = true;
                 false
             }
+            // Too late for whoever waited.
+            UiEvent::Settled => false,
         }
     }
 
@@ -251,14 +259,40 @@ impl Ui {
     // The window and the end of the program.
 
     /// Windows made a new window, which doesn't know the settings yet.
-    pub fn attach(&mut self, window: WindowHandle) {
+    pub fn attach(&mut self, window: WindowHandle, tx: &mut Tx) {
         window.set_always_on_top(self.config.interface.always_on_top);
         self.window = Some(window);
+        self.closed = false;
+        self.toasts.restart(tx.clock());
+        if let Some(due) = self.toasts.next_due() {
+            tx.wake_at(due);
+        }
     }
 
     /// Closing the window only hides it.
     pub fn stays_in_tray(&self) -> bool {
-        self.config.behaviour.close_to_tray && self.tray_error.is_none()
+        self.config.behavior.close_to_tray && !self.icon_missing()
+    }
+
+    /// Rune also returns a tray when Windows refused the icon, as a busy Explorer does at sign-in.
+    pub fn icon_missing(&self) -> bool {
+        let shown = self.tray.as_ref().and_then(Tray::host_shown);
+        self.tray_error.is_some() || shown == Some(false)
+    }
+
+    /// Waits until the worker has saved what is unsaved. It works on afterwards.
+    pub fn settle(&mut self, limit: Duration, tx: &mut Tx) {
+        if self.link.send(UiCommand::Settle).is_err() {
+            return;
+        }
+        let end = Instant::now() + limit;
+        let left = || end.saturating_duration_since(Instant::now());
+        while let Some(event) = self.link.wait_for_event(left()) {
+            if event == UiEvent::Settled {
+                return;
+            }
+            self.apply(event, tx.clock());
+        }
     }
 
     /// Ends the worker and returns what to wait for.
@@ -498,7 +532,7 @@ impl Ui {
 
     // Errors.
 
-    /// Whether the trouble behind an error has ended by itself. Its button must not work any more
+    /// Whether the trouble behind an error has ended by itself. Its button must not work anymore
     /// then: launching a client again that runs by now would close it.
     pub fn is_settled(&self, recovery: Recovery) -> bool {
         let client = |id, still: fn(&InstanceState) -> bool| {

@@ -4,6 +4,7 @@ use super::{RAIL_WIDE, Room, lock_words};
 use crate::backend::LockStatus;
 use crate::components::{Button, badge, brand, icons};
 use crate::motion::{PRESS_SCALE, SPRING_PULSE, SPRING_SNAP};
+use crate::rows::Row;
 use crate::state::{Modal, Page, Ui};
 use crate::theme::{Tone, theme};
 use rune::{Cursor, El, Tx, el, icon, row, spacer, text};
@@ -222,9 +223,11 @@ fn actions(s: &Ui, room: Room) -> El {
 }
 
 fn nothing_to_kill(s: &Ui) -> Option<&'static str> {
+    // A crashed client may be about to start again, and "Kill all" stops that too.
+    let over = |row: &Row| row.view.state.is_finished() && row.view.retry.is_none();
     if !s.ready {
         Some("Still looking for Roblox clients")
-    } else if s.rows.all().iter().all(|row| row.view.state.is_finished()) {
+    } else if s.rows.all().iter().all(over) {
         Some("No Roblox client is open")
     } else {
         None
@@ -353,5 +356,17 @@ mod tests {
         click(&mut rt, "top-kill-all");
         rt.update(|s, _| assert!(matches!(s.modal, Some(Modal::KillAll))));
         assert_eq!(sent(&end), [], "it asks first");
+    }
+
+    #[test]
+    fn a_crashed_client_that_is_about_to_start_again_can_be_killed() {
+        let (mut rt, _end) = open(WIDE, |s| {
+            scenes::queue_retrying(s);
+            let clients = s.rows.all().iter().map(|row| row.view.clone());
+            let crashed = clients.filter(|client| client.retry.is_some()).collect();
+            s.rows.set(crashed);
+        });
+        click(&mut rt, "top-kill-all");
+        rt.update(|s, _| assert!(matches!(s.modal, Some(Modal::KillAll))));
     }
 }

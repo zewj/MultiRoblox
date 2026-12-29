@@ -107,7 +107,7 @@ pub fn reset_settings(_s: &Ui, room: Room) -> El {
         key: "confirm-reset",
         title: "Reset settings to their defaults?".into(),
         facts: vec![
-            "Launch rules, the look of the window, start-up behaviour and the chosen Roblox player go back to their defaults.".into(),
+            "Launch rules, the look of the window, start-up behavior and the chosen Roblox player go back to their defaults.".into(),
             "Your profiles and recent places stay as they are.".into(),
         ],
         yes: "Reset settings",

@@ -223,11 +223,11 @@ impl<B: Backend> Engine<B> {
         self.emit(UiEvent::Elevated(self.elevated));
         self.check_player();
 
-        if self.config.behaviour.start_with_windows {
+        if self.config.behavior.start_with_windows {
             // The entry holds a path, which is stale after the program was moved.
             self.apply_autostart();
         } else if self.backend.autostart() {
-            self.config.behaviour.start_with_windows = true;
+            self.config.behavior.start_with_windows = true;
             self.emit(UiEvent::Autostart(true));
         }
     }
@@ -317,6 +317,10 @@ impl<B: Backend> Engine<B> {
                     self.fail(None, error.info(None));
                 }
             }
+            UiCommand::Settle => {
+                self.settle();
+                self.emit(UiEvent::Settled);
+            }
             UiCommand::Shutdown => self.shutdown(),
         }
     }
@@ -369,12 +373,17 @@ impl<B: Backend> Engine<B> {
         self.outbox.push_front(event);
     }
 
-    /// Restores priorities, writes settings that are still waiting and lets go of the lock.
-    pub fn shutdown(&mut self) {
+    /// Restores priorities and writes settings that are still waiting.
+    fn settle(&mut self) {
         self.restore_priorities();
         if self.unsaved {
             self.save();
         }
+    }
+
+    /// Settles and lets go of the lock.
+    pub fn shutdown(&mut self) {
+        self.settle();
         self.backend.release_lock();
         self.lock = LockStatus::Released;
         self.lock_wanted = false;
@@ -538,7 +547,7 @@ impl<B: Backend> Engine<B> {
         if old.client.exe != self.config.client.exe {
             self.check_player();
         }
-        if old.behaviour.start_with_windows != self.config.behaviour.start_with_windows {
+        if old.behavior.start_with_windows != self.config.behavior.start_with_windows {
             self.apply_autostart();
         }
         if !self.config.rules.auto_restart.enabled {
@@ -546,7 +555,7 @@ impl<B: Backend> Engine<B> {
                 row.retry_at = None;
             }
         }
-        if self.config.behaviour.quit_with_roblox && !old.behaviour.quit_with_roblox {
+        if self.config.behavior.quit_with_roblox && !old.behavior.quit_with_roblox {
             // Switching it on must not quit because of a client that closed earlier.
             self.seen_client = self.rows.iter().any(|row| row.process.is_some());
         }
@@ -578,10 +587,10 @@ impl<B: Backend> Engine<B> {
     }
 
     fn apply_autostart(&mut self) {
-        let on = self.config.behaviour.start_with_windows;
+        let on = self.config.behavior.start_with_windows;
         if let Err(error) = self.backend.set_autostart(on) {
             let actual = self.backend.autostart();
-            self.config.behaviour.start_with_windows = actual;
+            self.config.behavior.start_with_windows = actual;
             self.fail(None, error.info(Some(Recovery::OpenLogs)));
             self.emit(UiEvent::Autostart(actual));
         }

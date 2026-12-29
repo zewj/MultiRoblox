@@ -110,6 +110,21 @@ pub fn value(words: impl Into<String>) -> El {
 
 /// A path, code or id that can be copied.
 pub fn copyable(key: &str, what: &str, words: &str) -> El {
+    let value = code(words).truncate_middle().help_when_truncated(words);
+    with_copy(key, what, words, value)
+}
+
+/// Every entry of a list. Without its middle, two numbers would read like one.
+pub fn copyable_list(key: &str, what: &str, words: &str) -> El {
+    with_copy(key, what, words, code(words).wrap())
+}
+
+fn code(words: &str) -> El {
+    let t = theme();
+    text(words).font(t.ty.code).color(t.c.text_primary).shrink()
+}
+
+fn with_copy(key: &str, what: &str, words: &str, value: El) -> El {
     let t = theme();
     let (what, copied) = (what.to_owned(), words.to_owned());
     row()
@@ -117,14 +132,7 @@ pub fn copyable(key: &str, what: &str, words: &str) -> El {
         .min_w(0.0)
         .gap(t.space.xs)
         .center_y()
-        .child(
-            text(words)
-                .font(t.ty.code)
-                .color(t.c.text_primary)
-                .shrink()
-                .truncate_middle()
-                .help_when_truncated(words),
-        )
+        .child(value)
         .child(
             Button::new(format!("Copy {what}"))
                 .key(key)

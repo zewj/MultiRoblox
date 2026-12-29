@@ -15,9 +15,11 @@ const WIDTH: f32 = 360.0;
 const DRAWER_HEADER: f32 = 36.0;
 const DRAWER_OPEN: f32 = 240.0;
 /// Under this height an open drawer leaves too little room above it for a full stack.
-const ROOM_ABOVE_DRAWER: f32 = 740.0;
-/// In a lower window, only the newest errors have room for their cause. "Details" has them all.
-const ROOM_FOR_ALL_CAUSES: f32 = 680.0;
+const ROOM_ABOVE_DRAWER: f32 = 760.0;
+const TOP_BAR: f32 = 52.0;
+/// An error whose headline takes two lines, and what its cause adds.
+const MESSAGE: f32 = 105.0;
+const CAUSE: f32 = 50.0;
 
 struct Look {
     role: &'static str,
@@ -100,7 +102,7 @@ fn headline(words: &str) -> El {
     text(words)
         .font(t.ty.label)
         .color(t.c.text_primary)
-        .wrap()
+        .wrap_anywhere()
         .pt(5.0)
 }
 
@@ -180,11 +182,10 @@ pub fn view(s: &Ui, room: Room) -> El {
             (t.space.sm, news.map(brief).into_iter().collect())
         }
         None => {
-            let most = if room.height < ROOM_FOR_ALL_CAUSES {
-                2
-            } else {
-                list.len()
-            };
+            let bottom = drawer_height(s.drawer, room) + t.space.lg;
+            let spare = room.height - TOP_BAR - bottom - MESSAGE * list.len() as f32;
+            // The newest errors get theirs first. "Details" has them all.
+            let most = (spare / CAUSE).max(0.0) as usize;
             let explained: Vec<ToastId> = list
                 .iter()
                 .rev()
@@ -195,7 +196,7 @@ pub fn view(s: &Ui, room: Room) -> El {
             let shown = list
                 .iter()
                 .map(|toast| full(toast, explained.contains(&toast.id)));
-            (drawer_height(s.drawer, room) + t.space.lg, shown.collect())
+            (bottom, shown.collect())
         }
     };
     let stack = if shown.is_empty() {
@@ -486,6 +487,24 @@ mod tests {
         assert!(rect(&rt, "toast-2")[1] >= 0.0);
         let [_, y, _, h] = rect(&rt, "toast-5");
         assert_eq!(y + h, MIN_SIZE.1 - DRAWER_HEADER - theme().space.lg);
+    }
+
+    #[test]
+    fn four_failed_clients_leave_the_top_bar_free() {
+        for size in [MIN_SIZE, WIDE, (1366.0, 768.0), (1920.0, 1080.0)] {
+            for drawer in [Drawer::Closed, Drawer::Open] {
+                let (mut rt, end) = open(size, |s| s.drawer = drawer);
+                for id in 1..=4 {
+                    let mut error = BackendError::NoWindow { seconds: 60 }.info(None);
+                    error.summary = format!("Farm {id}: {}", error.summary);
+                    tell(&end, Notice::Error(error));
+                }
+                settle(&mut rt);
+                let [_, bar, _, h] = rect(&rt, "top-bar");
+                let top = rect(&rt, "toast-1")[1];
+                assert!(top >= bar + h, "{top} at {size:?}, {drawer:?}");
+            }
+        }
     }
 
     #[test]

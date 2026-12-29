@@ -2,7 +2,7 @@
 //! names, links and notes stay out of it and all other text is redacted.
 
 use crate::backend::{Audit, InstanceView, LockStatus, PlayerStatus, Snapshot};
-use crate::config::{self, Behaviour, Config, Interface, Rules};
+use crate::config::{self, Behavior, Config, Interface, Rules};
 use crate::error::ErrorInfo;
 use crate::instance::{InstanceId, InstanceState};
 use crate::logging::LogLine;
@@ -67,7 +67,7 @@ pub fn report(facts: &Facts<'_>) -> String {
             joins_through_link_handler: facts.config.client.use_protocol_handler,
             rules: &facts.config.rules,
             interface: &facts.config.interface,
-            behaviour: &facts.config.behaviour,
+            behavior: &facts.config.behavior,
         },
         log: facts
             .log
@@ -80,7 +80,7 @@ pub fn report(facts: &Facts<'_>) -> String {
             })
             .collect(),
     };
-    serde_json::to_string_pretty(&report).expect("plain structs always serialise")
+    serde_json::to_string_pretty(&report).expect("plain structs always serialize")
 }
 
 pub fn file_name() -> String {
@@ -266,7 +266,7 @@ struct Settings<'a> {
     // These three hold switches and numbers only. Text would have to go through `Private`.
     rules: &'a Rules,
     interface: &'a Interface,
-    behaviour: &'a Behaviour,
+    behavior: &'a Behavior,
 }
 
 #[derive(Serialize)]
@@ -338,7 +338,7 @@ fn is_default_label(name: &str) -> bool {
 
 /// Whole words only, so a client called "a" doesn't shred the log.
 fn swap_words(text: &str, name: &str, stand_in: &str) -> String {
-    let joined = |neighbour: Option<char>| neighbour.is_some_and(char::is_alphanumeric);
+    let joined = |neighbor: Option<char>| neighbor.is_some_and(char::is_alphanumeric);
     let mut out = String::with_capacity(text.len());
     let mut done = 0;
     for (start, _) in text.match_indices(name) {

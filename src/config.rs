@@ -180,7 +180,7 @@ impl Default for Interface {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Behaviour {
+pub struct Behavior {
     pub start_with_windows: bool,
     pub start_minimized: bool,
     pub close_to_tray: bool,
@@ -190,7 +190,7 @@ pub struct Behaviour {
     pub lower_background_priority: bool,
 }
 
-impl Default for Behaviour {
+impl Default for Behavior {
     fn default() -> Self {
         Self {
             start_with_windows: false,
@@ -230,7 +230,9 @@ pub struct Config {
     pub recent: Vec<Game>,
     pub rules: Rules,
     pub interface: Interface,
-    pub behaviour: Behaviour,
+    /// The first builds of 2.0 spelled it the British way.
+    #[serde(alias = "behaviour")]
+    pub behavior: Behavior,
     pub client: Client,
 }
 
@@ -242,7 +244,7 @@ impl Default for Config {
             recent: Vec::new(),
             rules: Rules::default(),
             interface: Interface::default(),
-            behaviour: Behaviour::default(),
+            behavior: Behavior::default(),
             client: Client::default(),
         }
     }
@@ -338,8 +340,12 @@ impl Config {
     }
 }
 
+/// Windows opens whatever a link names, so one that isn't for Roblox could start any program.
 fn is_safe_link(link: &str) -> bool {
-    !link.is_empty() && redact::login_secret(link).is_none()
+    const SCHEME: &str = "roblox://";
+    link.get(..SCHEME.len())
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case(SCHEME))
+        && redact::login_secret(link).is_none()
 }
 
 /// The file MultiRoblox 1.x wrote. It had no version number.
@@ -401,7 +407,7 @@ impl From<V1> for Config {
         new.rules.stagger_ms = old.launch_delay_ms.unwrap_or(defaults.rules.stagger_ms);
         new.interface.always_on_top = old.always_on_top;
         new.interface.launch_count = old.launch_count.unwrap_or(1);
-        new.behaviour = Behaviour {
+        new.behavior = Behavior {
             start_with_windows: old.start_with_windows,
             start_minimized: old.start_minimized,
             close_to_tray: old.close_to_tray.unwrap_or(true),
@@ -452,11 +458,14 @@ pub fn folder() -> PathBuf {
 }
 
 pub fn file() -> PathBuf {
-    folder().join("settings.json")
+    folder().join("config.json")
 }
 
 pub fn load(path: &Path) -> Loaded {
-    match read(path) {
+    // Version 1 saves over this one without looking what is in it, so we only read it.
+    let old = path.with_file_name("settings.json");
+    let is_first_start = path.try_exists().is_ok_and(|found| !found) && old.exists();
+    match read(if is_first_start { &old } else { path }) {
         Ok((config, note)) => Loaded { config, note },
         Err(error) => Loaded {
             config: Config::default(),
@@ -682,8 +691,8 @@ mod tests {
         assert_eq!(config.interface.launch_count, 3);
         assert!(config.interface.always_on_top);
         assert_eq!(
-            config.behaviour,
-            Behaviour {
+            config.behavior,
+            Behavior {
                 start_with_windows: true,
                 start_minimized: false,
                 close_to_tray: false,
@@ -719,6 +728,24 @@ mod tests {
             dir.0.join("settings.v1-2.json").exists(),
             "never overwrites a backup"
         );
+    }
+
+    #[test]
+    fn version_1_cant_replace_what_version_2_saved() {
+        let dir = Scratch::new("turns");
+        let old = dir.settings(V1_FILE);
+        let path = dir.0.join(file().file_name().unwrap());
+        let mut config = load(&path).config;
+        assert_eq!(config.profiles.len(), 4, "taken over from version 1");
+        config.put_profile(Profile {
+            alias: "New".into(),
+            ..Profile::default()
+        });
+        save(&path, &config).unwrap();
+        // What version 1 writes after it found none of its own fields.
+        fs::write(&old, r#"{"games": [], "presets": []}"#).unwrap();
+        let loaded = load(&path);
+        assert_eq!((loaded.config, loaded.note), (config, None));
     }
 
     #[test]
@@ -836,11 +863,31 @@ mod tests {
         let mut config = Config::default();
         config.put_profile(Profile::default());
         config.remember(Game::default());
-        config.behaviour.number_windows = true;
+        config.behavior.number_windows = true;
         config.rules.stagger_ms = 5;
         config.reset_options();
         assert_eq!((config.profiles.len(), config.recent.len()), (1, 1));
-        assert_eq!(config.behaviour, Behaviour::default());
+        assert_eq!(config.behavior, Behavior::default());
         assert_eq!(config.rules, Rules::default());
+    }
+
+    #[test]
+    fn the_older_spelling_is_still_read() {
+        let dir = Scratch::new("spelling");
+        let path = dir.settings(r#"{"schema_version": 2, "behaviour": {"number_windows": true}}"#);
+        assert!(load(&path).config.behavior.number_windows);
+    }
+
+    #[test]
+    fn a_stored_link_can_only_open_roblox() {
+        for link in [
+            r"C:\Windows\notepad.exe",
+            "https://example.com",
+            "file:///C:/x",
+            "",
+        ] {
+            assert!(!is_safe_link(link), "{link}");
+        }
+        assert!(is_safe_link("roblox://placeId=1") && is_safe_link("Roblox://placeId=1"));
     }
 }

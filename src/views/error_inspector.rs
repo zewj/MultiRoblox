@@ -55,7 +55,7 @@ fn summary(error: &ErrorInfo) -> El {
                 .font(t.ty.label)
                 .color(t.c.text_primary)
                 .shrink()
-                .wrap(),
+                .wrap_anywhere(),
         )
 }
 

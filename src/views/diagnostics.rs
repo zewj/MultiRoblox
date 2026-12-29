@@ -44,7 +44,7 @@ pub fn view(s: &Ui, _cx: &mut Cx<Ui>, room: Room, _layer: &mut Vec<El>) -> El {
         (Drawer::Open | Drawer::Full, false) => audit(s, Shape::Halves),
         (Drawer::Closed, true) => row()
             .w_full()
-            .min_h(LOG_MIN)
+            .h(LOG_MIN)
             .grow(1.0)
             .gap(t.space.lg)
             .child(log(s).grow(1.0).shrink().min_w(0.0))
@@ -178,7 +178,7 @@ fn problem(key: &'static str, severity: Severity, kicker: Option<&str>, error: &
                 .min_w(0.0)
                 .gap(2.0)
                 .children(kicker.map(|kicker| text(kicker).font(t.ty.small_label).color(ink)))
-                .child(heading(&error.summary).wrap())
+                .child(heading(&error.summary).wrap_anywhere())
                 .child(
                     text(error.cause.as_str())
                         .font(t.ty.body)
@@ -220,15 +220,18 @@ fn audit(s: &Ui, shape: Shape) -> El {
         Shape::Halves => vec![part(vec![lock, system]), part(vec![processes])],
         Shape::Thirds => vec![part(vec![lock]), part(vec![processes]), part(vec![system])],
     };
-    panel::surface().key("audit").child(
-        row()
-            .w_full()
-            .px(t.space.lg)
-            .py(t.space.md)
-            .gap(t.space.xl)
-            .items_start()
-            .children(parts),
-    )
+    let body = row()
+        .w_full()
+        .px(t.space.lg)
+        .py(t.space.md)
+        .gap(t.space.xl)
+        .items_start()
+        .children(parts);
+    panel::surface().key("audit").child(match shape {
+        // As high as the log beside it, so that the page never hides the newest line.
+        Shape::Stack => panel::scrolling("audit-scroll", body),
+        Shape::Halves | Shape::Thirds => body,
+    })
 }
 
 fn group(title: &str, side: Option<El>, facts: Vec<El>) -> El {
@@ -294,16 +297,22 @@ fn lock(s: &Ui) -> El {
             let held = scanned.and_then(|now| (now - *since).to_std().ok());
             let held = held.map_or(String::new(), |held| format!(" ({})", fmt_duration(held)));
             let release = Button::new("Release lock").icon(&icons::UNLOCK);
+            let client_open = s
+                .audit
+                .as_ref()
+                .is_some_and(|audit| !(audit.launched.is_empty() && audit.adopted.is_empty()));
+            let after = if client_open {
+                "An open client takes it at once. You only get it back when every client is closed."
+            } else {
+                "Roblox goes back to one window until you take the lock again."
+            };
             vec![
                 fact(
                     "Held since",
                     panel::value(format!("{}{held}", since.format("%H:%M"))),
                 ),
                 meaning("Every launch opens its own window while MultiRoblox holds the lock."),
-                switch(
-                    release.help("Roblox goes back to one window until you take the lock again."),
-                    false,
-                ),
+                switch(release.help(after), false),
             ]
         }
         LockStatus::Released => vec![
@@ -328,7 +337,7 @@ fn processes(s: &Ui) -> El {
         Some(audit) if pids(audit).is_empty() => panel::value("None"),
         Some(audit) => {
             let words: Vec<String> = pids(audit).iter().map(u32::to_string).collect();
-            copyable(key, what, &words.join(", "))
+            panel::copyable_list(key, what, &words.join(", ")).mr(-7.0)
         }
     };
     let scan = s.audit.as_ref().map_or(NOT_YET.into(), |audit| {
@@ -341,13 +350,13 @@ fn processes(s: &Ui) -> El {
         vec![
             fact(
                 "Launched here",
-                pids("launched-pids", "the process IDs launched here", |audit| {
+                pids("launched-pids", "process IDs launched here", |audit| {
                     &audit.launched
                 }),
             ),
             fact(
                 "Found running",
-                pids("adopted-pids", "the process IDs found running", |audit| {
+                pids("adopted-pids", "process IDs found running", |audit| {
                     &audit.adopted
                 }),
             ),
@@ -395,7 +404,7 @@ mod tests {
     use super::*;
     use crate::app::MIN_SIZE;
     use crate::app::tests::{WIDE, click, open, press, rect, sent, settle, shows};
-    use crate::backend::UiCommand;
+    use crate::backend::{Notice, UiCommand};
     use crate::components::log_list::tests::lines;
     use crate::error::{Action, BackendError};
     use crate::scenes;
@@ -458,6 +467,24 @@ mod tests {
     }
 
     #[test]
+    fn an_error_leaves_the_newest_line_in_view() {
+        let (rt, _end) = open(WIDE, |s| {
+            held(s);
+            fail(s, Recovery::Stop(2));
+            s.apply(lines(100..400), 0.0);
+        });
+        assert!(shows(&rt, "last-error"));
+        let [_, top, _, height] = rect(&rt, "log-card");
+        let [_, page, _, room] = rect(&rt, "diagnostics-page");
+        assert!(
+            top + height <= page + room,
+            "{} of {}",
+            top + height,
+            page + room
+        );
+    }
+
+    #[test]
     fn the_lock_is_released_and_taken_with_the_same_button() {
         let (mut rt, end) = open(WIDE, held);
         assert!(!shows(&rt, "lock-problem"));
@@ -502,6 +529,21 @@ mod tests {
     }
 
     #[test]
+    fn every_process_id_can_be_read() {
+        let ids: Vec<u32> = (0..12).map(|n| 11_204 + n * 1_348).collect();
+        let (rt, _end) = open(WIDE, |s| {
+            held(s);
+            s.audit.as_mut().expect("the scene has an audit").launched = ids.clone();
+        });
+        let words: Vec<String> = ids.iter().map(u32::to_string).collect();
+        let words = words.join(", ");
+        let all = rt.elements();
+        let shown = all.iter().find(|e| e.text.as_deref() == Some(&*words));
+        let height = shown.expect("the IDs are listed").rect[3];
+        assert!(height > 30.0, "all on one line of {height}");
+    }
+
+    #[test]
     fn what_an_issue_needs_can_be_copied() {
         let (mut rt, _end) = open((WIDE.0, 1100.0), blocked);
         let board = clipboard::memory();
@@ -516,6 +558,9 @@ mod tests {
             click(&mut rt, key);
             assert_eq!(board.text().as_deref().map(String::as_str), Some(words));
         }
+        let said = rt.state.toasts.list().last().map(|toast| &toast.notice);
+        let words = "Copied the process IDs found running";
+        assert_eq!(said, Some(&Notice::Done(words.into())));
         click(&mut rt, "player-path");
         let path = board.text().expect("the path was copied");
         assert!(path.ends_with("RobloxPlayerBeta.exe"));

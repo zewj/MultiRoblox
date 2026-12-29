@@ -27,17 +27,8 @@ impl CancelFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Entry {
     id: InstanceId,
-    /// How long the next launch waits after this one starts.
-    stagger: Duration,
     /// Waits for "Start queue".
     held: bool,
-}
-
-/// What may start now, and how long to hold the one after it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Turn {
-    pub id: InstanceId,
-    pub stagger: Duration,
 }
 
 #[derive(Debug, Default)]
@@ -47,8 +38,8 @@ pub struct LaunchQueue {
 }
 
 impl LaunchQueue {
-    pub fn push(&mut self, id: InstanceId, stagger: Duration, held: bool) {
-        self.waiting.push_back(Entry { id, stagger, held });
+    pub fn push(&mut self, id: InstanceId, held: bool) {
+        self.waiting.push_back(Entry { id, held });
     }
 
     /// Lets everything that was waiting for "Start queue" go.
@@ -59,16 +50,15 @@ impl LaunchQueue {
     }
 
     /// The next launch, if its time has come.
-    pub fn take_turn(&mut self, now: Duration) -> Option<Turn> {
+    pub fn take_turn(&mut self, now: Duration) -> Option<InstanceId> {
         if now < self.not_before {
             return None;
         }
         let at = self.waiting.iter().position(|entry| !entry.held)?;
-        let Entry { id, stagger, .. } = self.waiting.remove(at)?;
-        Some(Turn { id, stagger })
+        self.waiting.remove(at).map(|entry| entry.id)
     }
 
-    /// A launch started, so the next one waits its turn's `stagger`.
+    /// A launch started, so the next one waits this long.
     pub fn spawned(&mut self, now: Duration, stagger: Duration) {
         self.not_before = now + stagger;
     }
@@ -104,61 +94,59 @@ mod tests {
         Duration::from_millis(ms)
     }
 
-    fn queue(entries: &[(InstanceId, u64, bool)]) -> LaunchQueue {
+    fn queue(entries: &[(InstanceId, bool)]) -> LaunchQueue {
         let mut queue = LaunchQueue::default();
-        for &(id, stagger, held) in entries {
-            queue.push(id, ms(stagger), held);
+        for &(id, held) in entries {
+            queue.push(id, held);
         }
         queue
     }
 
     #[test]
     fn launches_go_in_order_and_keep_their_distance() {
-        let mut q = queue(&[(1, 2000, false), (2, 500, false), (3, 0, false)]);
-        let first = q.take_turn(ms(0)).unwrap();
-        assert_eq!(first.id, 1);
-        q.spawned(ms(0), first.stagger);
+        let mut q = queue(&[(1, false), (2, false), (3, false)]);
+        assert_eq!(q.take_turn(ms(0)), Some(1));
+        q.spawned(ms(0), ms(2000));
         assert_eq!(q.take_turn(ms(1999)), None);
         assert_eq!(q.next_due(), Some(ms(2000)));
-        let second = q.take_turn(ms(2000)).unwrap();
-        assert_eq!(second.id, 2);
-        q.spawned(ms(2000), second.stagger);
+        assert_eq!(q.take_turn(ms(2000)), Some(2));
+        q.spawned(ms(2000), ms(500));
         assert_eq!(q.take_turn(ms(2499)), None);
-        assert_eq!(q.take_turn(ms(2500)).unwrap().id, 3);
+        assert_eq!(q.take_turn(ms(2500)), Some(3));
         assert!(q.waiting.is_empty());
         assert_eq!(q.next_due(), None);
     }
 
     #[test]
     fn a_launch_that_never_spawned_doesnt_delay_the_next() {
-        let mut q = queue(&[(1, 5000, false), (2, 5000, false)]);
-        assert_eq!(q.take_turn(ms(0)).unwrap().id, 1);
-        assert_eq!(q.take_turn(ms(1)).unwrap().id, 2);
+        let mut q = queue(&[(1, false), (2, false)]);
+        assert_eq!(q.take_turn(ms(0)), Some(1));
+        assert_eq!(q.take_turn(ms(1)), Some(2));
     }
 
     #[test]
     fn held_entries_wait_for_start_and_dont_block_others() {
-        let mut q = queue(&[(1, 0, true), (2, 0, true)]);
+        let mut q = queue(&[(1, true), (2, true)]);
         assert_eq!(
             (q.take_turn(ms(0)), q.next_due(), q.held()),
             (None, None, 2)
         );
-        q.push(3, ms(0), false);
-        assert_eq!(q.take_turn(ms(0)).unwrap().id, 3);
+        q.push(3, false);
+        assert_eq!(q.take_turn(ms(0)), Some(3));
         q.start();
         assert_eq!(q.held(), 0);
-        assert_eq!(q.take_turn(ms(0)).unwrap().id, 1);
+        assert_eq!(q.take_turn(ms(0)), Some(1));
     }
 
     #[test]
     fn cancelling_returns_what_was_waiting_and_clears_the_delay() {
-        let mut q = queue(&[(1, 9000, false), (2, 0, false), (3, 0, true)]);
-        let turn = q.take_turn(ms(0)).unwrap();
-        q.spawned(ms(0), turn.stagger);
+        let mut q = queue(&[(1, false), (2, false), (3, true)]);
+        assert_eq!(q.take_turn(ms(0)), Some(1));
+        q.spawned(ms(0), ms(9000));
         assert_eq!(q.cancel(), [2, 3]);
         assert!(q.waiting.is_empty());
-        q.push(4, ms(0), false);
-        assert_eq!(q.take_turn(ms(1)).unwrap().id, 4);
+        q.push(4, false);
+        assert_eq!(q.take_turn(ms(1)), Some(4));
     }
 
     #[test]

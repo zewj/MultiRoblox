@@ -1,4 +1,4 @@
-//! Line icons on a 16-point grid. They take the colour of the text they stand beside.
+//! Line icons on a 16-point grid. They take the color of the text they stand beside.
 
 use rune::Icon;
 
@@ -91,16 +91,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn icons_are_named_apart_and_take_the_text_colour() {
+    fn icons_are_named_apart_and_take_the_text_color() {
         let names: std::collections::HashSet<_> = ALL.iter().map(|icon| icon.name).collect();
         assert_eq!(names.len(), ALL.len());
         for icon in ALL {
             assert!(icon.body.contains("currentColor"), "{}", icon.name);
-            assert!(
-                !icon.body.contains('#'),
-                "{} sets its own colour",
-                icon.name
-            );
+            assert!(!icon.body.contains('#'), "{} sets its own color", icon.name);
         }
     }
 }

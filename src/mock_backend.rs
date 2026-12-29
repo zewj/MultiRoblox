@@ -114,6 +114,8 @@ fn window_of(pid: u32) -> isize {
 enum Lock {
     Free,
     Ours,
+    /// One of the clients has it, and the others wait for it.
+    Client,
     Foreign,
     Failing(u32),
 }
@@ -225,13 +227,10 @@ impl MockBackend {
         self.change(pid, |client| client.ends_at = Some((now, code)));
     }
 
-    /// Ends a client and gives its process id to a new one, as Windows sometimes does.
-    pub fn reuse_pid(&mut self, pid: u32) {
-        self.exit_codes.insert(pid, 0);
-        self.clients.retain(|client| client.pid != pid);
-        self.add(Duration::ZERO);
-        if let Some(client) = self.clients.last_mut() {
-            client.pid = pid;
+    /// Sets the system clock back, which makes every client look younger.
+    pub fn set_clock_back(&mut self, by: Duration) {
+        for client in &mut self.clients {
+            client.age = client.age.saturating_sub(by);
         }
     }
 
@@ -308,7 +307,8 @@ impl Backend for MockBackend {
 
     fn acquire_lock(&mut self) -> Result<(), BackendError> {
         match self.lock {
-            Lock::Free | Lock::Ours => {
+            Lock::Client if !self.clients.is_empty() => Err(BackendError::LockHeldElsewhere),
+            Lock::Free | Lock::Ours | Lock::Client => {
                 self.lock = Lock::Ours;
                 Ok(())
             }
@@ -322,7 +322,10 @@ impl Backend for MockBackend {
 
     fn release_lock(&mut self) {
         if self.lock == Lock::Ours {
-            self.lock = Lock::Free;
+            self.lock = match self.clients.is_empty() {
+                true => Lock::Free,
+                false => Lock::Client,
+            };
         }
     }
 

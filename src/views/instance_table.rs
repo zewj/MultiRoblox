@@ -464,7 +464,8 @@ fn facts(row: &Row, room: Room) -> Vec<El> {
                 .flex_basis(figures + GAP)
                 .gap(GAP)
                 .justify_between()
-                .child(place(row))
+                // The place gives way first.
+                .child(place(row).shrink_by(1000.0))
         };
         return vec![cell.role("gridcell").key("ending").child(why(ending))];
     }
@@ -487,11 +488,13 @@ fn why(ending: &Ending) -> El {
     let words = text(ending.words.as_str())
         .font(t.ty.small)
         .color(t.c.text_primary)
-        .shrink()
-        .truncate();
+        .shrink();
     match &ending.detail {
-        Some(detail) => words.help(detail.as_str()),
-        None => words.help_when_truncated(ending.words.as_str()),
+        Some(detail) => words.truncate().help(detail.as_str()),
+        // The exit code at the end tells one crash from another.
+        None => words
+            .truncate_middle()
+            .help_when_truncated(ending.words.as_str()),
     }
 }
 
@@ -1007,5 +1010,27 @@ pub mod tests {
         let detail = row.ending.as_ref().unwrap().detail.as_deref().unwrap();
         assert!(detail.contains("handed over to a client"), "{detail}");
         assert!(!detail.contains(&summary) && !detail.contains(&cause));
+    }
+
+    #[test]
+    fn why_a_client_ended_is_said_in_full_beside_a_long_place() {
+        let width = |size| {
+            let (mut rt, end) = open(size, instances_populated);
+            report(&rt, &end, |next| {
+                let client = &mut next.instances[0];
+                client.place = Some("Place 920587237 · private server".into());
+                client.state = InstanceState::Exited(ExitInfo {
+                    cause: ExitCause::Closed,
+                    code: Some(0xC000_0005),
+                });
+            });
+            settle(&mut rt);
+            let words = "Closed unexpectedly, exit code 0xC0000005";
+            let all = rt.elements();
+            let shown = all.iter().find(|e| e.text.as_deref() == Some(words));
+            shown.expect("the row says why").rect[2]
+        };
+        let cut_off = width((1920.0, 1080.0)) - width(WIDE);
+        assert!(cut_off < 1.0, "{cut_off}");
     }
 }

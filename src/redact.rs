@@ -99,7 +99,9 @@ fn mask_home(text: Cow<'_, str>) -> Cow<'_, str> {
             from = name;
             continue;
         }
-        let drive = text[..root].ends_with(':') && root >= 2;
+        let drive = text[..root]
+            .strip_suffix(':')
+            .is_some_and(|before| before.ends_with(|c: char| c.is_ascii_alphabetic()));
         let start = if drive { root - 2 } else { root };
         let masked = format!("{}%USERPROFILE%{}", &text[..start], &text[end..]);
         from = start + "%USERPROFILE%".len();
@@ -164,6 +166,11 @@ mod tests {
             r#""%USERPROFILE%/x" and %USERPROFILE%\y"#
         );
         assert_eq!(line("/home/me/.config"), "%USERPROFILE%/.config");
+    }
+
+    #[test]
+    fn only_a_letter_is_a_drive() {
+        assert_eq!(line(r"é:\Users\a\b"), r"é:%USERPROFILE%\b");
     }
 
     #[test]

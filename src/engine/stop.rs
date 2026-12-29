@@ -18,7 +18,7 @@ pub(super) struct Stopping {
     /// Its process was killed.
     pub forced: bool,
     /// Launch it again once it has closed.
-    relaunch: bool,
+    pub relaunch: bool,
 }
 
 impl<B: Backend> Engine<B> {
@@ -30,12 +30,16 @@ impl<B: Backend> Engine<B> {
             match row.state {
                 InstanceState::Queued | InstanceState::PreparingLock => {
                     self.queue.remove(id);
-                    self.preparing.take_if(|next| next.turn.id == id);
+                    self.preparing.take_if(|next| next.id == id);
                     row.step(Step::Cancel, self.now);
                     info!(instance = id, "Took {} off the queue", row.label);
                 }
                 InstanceState::Spawning | InstanceState::Running => self.close(id, false),
-                InstanceState::Stopping => {}
+                InstanceState::Stopping => {
+                    if let Some(stop) = &mut row.stop {
+                        stop.relaunch = false;
+                    }
+                }
                 InstanceState::Idle | InstanceState::Exited(_) | InstanceState::Failed(_) => {
                     if row.retry_at.take().is_some() {
                         info!(instance = id, "{} won't be started again", row.label);
@@ -111,6 +115,15 @@ impl<B: Backend> Engine<B> {
         let Some(stop) = &mut row.stop else {
             return Ok(());
         };
+        if let Some(lost) = &row.lost {
+            // It closed by itself, and what opens next may be someone else's.
+            let exit = ExitInfo {
+                code: lost.code,
+                cause: ExitCause::Stopped,
+            };
+            self.exited(id, exit);
+            return Ok(());
+        }
         stop.deadline = self.now + END_PATIENCE;
         // Without a process the launch is still on its way, and it is ended when it shows up.
         let Some(pid) = pid else { return Ok(()) };
@@ -170,13 +183,9 @@ impl<B: Backend> Engine<B> {
         let mut refused = Vec::new();
         for at in 0..self.rows.len() {
             let row = &mut self.rows[at];
-            match &mut row.stop {
-                Some(stop) => {
-                    stop.relaunch = false;
-                    if stop.forced {
-                        continue;
-                    }
-                }
+            match &row.stop {
+                Some(stop) if stop.forced => continue,
+                Some(_) => {}
                 None if row.state.can_stop() => {
                     row.step(Step::Stop, self.now);
                     row.stop = Some(Stopping {

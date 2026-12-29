@@ -10,7 +10,7 @@ use std::collections::HashSet;
 /// Shown where a value isn't known.
 pub const UNKNOWN: &str = "–";
 
-/// Why a client isn't running any more.
+/// Why a client isn't running anymore.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ending {
     pub words: String,

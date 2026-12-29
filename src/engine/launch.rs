@@ -4,7 +4,6 @@ use super::{Engine, SCAN_SOON, find};
 use crate::backend::{Backend, LaunchOrder, LaunchRequest, LockStatus, Notice};
 use crate::error::{BackendError, ErrorInfo, Recovery};
 use crate::instance::{InstanceId, InstanceState, Step};
-use crate::queue::Turn;
 use crate::util;
 use std::time::Duration;
 use tracing::{info, warn};
@@ -22,11 +21,13 @@ pub(super) struct Batch {
     /// Some of them are still on their way. Held ones don't count.
     pub running: bool,
     tile: bool,
+    /// The same wish of held launches, for when they start.
+    tile_held: bool,
 }
 
 /// The launch that is getting the lock.
 pub(super) struct Preparing {
-    pub turn: Turn,
+    pub id: InstanceId,
     since: Duration,
     retry_at: Duration,
 }
@@ -47,18 +48,26 @@ impl<B: Backend> Engine<B> {
             let id = self.add_row(plan, order.stagger, false);
             self.enqueue(id, order.hold);
         }
-        self.batch.tile |= order.tile;
+        if order.hold {
+            self.batch.tile_held |= order.tile;
+        } else {
+            self.batch.tile |= order.tile;
+        }
+    }
+
+    /// Held launches carry over into the next batch.
+    fn forget_last_batch(&mut self) {
+        let rows = &self.rows;
+        self.batch.ids.retain(|id| {
+            rows.iter()
+                .any(|row| row.id == *id && row.state == InstanceState::Queued)
+        });
+        self.batch.tile_held &= !self.batch.ids.is_empty();
     }
 
     pub(super) fn enqueue(&mut self, id: InstanceId, hold: bool) {
         if !self.batch.running {
-            // Held launches carry over into the next batch.
-            let rows = &self.rows;
-            self.batch.ids.retain(|id| {
-                rows.iter()
-                    .any(|row| row.id == *id && row.state == InstanceState::Queued)
-            });
-            self.batch.tile &= !self.batch.ids.is_empty();
+            self.forget_last_batch();
         }
         let Some(row) = find(&mut self.rows, id) else {
             return;
@@ -68,7 +77,7 @@ impl<B: Backend> Engine<B> {
         }
         row.adopted = false;
         row.retry_at = None;
-        self.queue.push(id, row.delay(&self.config.rules), hold);
+        self.queue.push(id, hold);
         if !self.batch.ids.contains(&id) {
             self.batch.ids.push(id);
         }
@@ -80,6 +89,10 @@ impl<B: Backend> Engine<B> {
         if held > 0 {
             info!("Starting {} from the queue", launches(held));
             self.queue.start();
+            if !self.batch.running {
+                self.forget_last_batch();
+            }
+            self.batch.tile |= std::mem::take(&mut self.batch.tile_held);
             self.batch.running = true;
         }
     }
@@ -97,15 +110,19 @@ impl<B: Backend> Engine<B> {
     pub(super) fn drop_launches(&mut self) -> usize {
         self.cancel.lower();
         self.batch.tile = false;
+        self.batch.tile_held = false;
         self.tile_at = None;
         let mut dropped = self.queue.cancel();
-        dropped.extend(self.preparing.take().map(|next| next.turn.id));
+        dropped.extend(self.preparing.take().map(|next| next.id));
         let mut count = dropped.len();
         for row in &mut self.rows {
             if dropped.contains(&row.id) {
                 row.step(Step::Cancel, self.now);
             }
             count += usize::from(row.retry_at.take().is_some());
+            if let Some(stop) = &mut row.stop {
+                count += usize::from(std::mem::take(&mut stop.relaunch));
+            }
         }
         count
     }
@@ -138,13 +155,13 @@ impl<B: Backend> Engine<B> {
                 self.prepare(next);
             } else if self.preparing.is_none()
                 && self.has_free_slot()
-                && let Some(turn) = self.queue.take_turn(self.now)
+                && let Some(id) = self.queue.take_turn(self.now)
             {
-                if let Some(row) = find(&mut self.rows, turn.id)
+                if let Some(row) = find(&mut self.rows, id)
                     && row.step(Step::PrepareLock, self.now)
                 {
                     self.preparing = Some(Preparing {
-                        turn,
+                        id,
                         since: self.now,
                         retry_at: self.now,
                     });
@@ -156,9 +173,10 @@ impl<B: Backend> Engine<B> {
     }
 
     fn prepare(&mut self, next: Preparing) {
-        let id = next.turn.id;
+        let id = next.id;
         self.lock_wanted = true;
-        self.take_lock();
+        // This also takes the lock. What is open by now can't be what this launch starts.
+        self.look();
         let patient = self.now.saturating_sub(next.since) < LOCK_PATIENCE;
         match &self.lock {
             LockStatus::Blocked(_) | LockStatus::Failed(_) if patient => {
@@ -187,11 +205,10 @@ impl<B: Backend> Engine<B> {
             }
             LockStatus::Held { .. } | LockStatus::Released => {}
         }
-        self.spawn(next.turn);
+        self.spawn(id);
     }
 
-    fn spawn(&mut self, turn: Turn) {
-        let id = turn.id;
+    fn spawn(&mut self, id: InstanceId) {
         let Some(row) = find(&mut self.rows, id) else {
             return;
         };
@@ -217,7 +234,7 @@ impl<B: Backend> Engine<B> {
                     row.label,
                     row.plan.target.describe()
                 );
-                self.queue.spawned(self.now, turn.stagger);
+                self.queue.spawned(self.now, row.delay(&self.config.rules));
                 self.scan_within(SCAN_SOON);
             }
             Err(error) => {
@@ -304,12 +321,7 @@ impl<B: Backend> Engine<B> {
                     .count()
             };
             let failed = count(|state| matches!(state, InstanceState::Failed(_)));
-            let started = count(|state| {
-                matches!(
-                    state,
-                    InstanceState::Running | InstanceState::Stopping | InstanceState::Exited(_)
-                )
-            });
+            let started = count(|state| *state == InstanceState::Running);
             let all = started + failed;
             if all > 1 && failed == 0 {
                 self.notify(Notice::Done(format!("{all} clients started")));

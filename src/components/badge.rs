@@ -63,7 +63,7 @@ pub fn count(tone: Tone, amount: usize) -> El {
         )
 }
 
-/// A plain word such as a tag. Not a state, so it has no colour.
+/// A plain word such as a tag. Not a state, so it has no color.
 pub fn tag(label: &str) -> El {
     let t = theme();
     row()

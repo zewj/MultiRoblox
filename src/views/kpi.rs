@@ -234,7 +234,7 @@ fn last_event(s: &Ui) -> El {
                 .font(t.ty.body)
                 .color(ink_of_story)
                 .pt(t.space.xs)
-                .wrap()
+                .wrap_anywhere()
                 .max_lines(2)
                 .help_when_truncated(story),
         );

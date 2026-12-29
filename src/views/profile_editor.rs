@@ -322,7 +322,7 @@ fn choose_player(_: &mut Ui, tx: &mut Tx) {
     });
 }
 
-fn labelled(form: &ProfileForm, field: Field, hint: &str, control: El) -> El {
+fn labeled(form: &ProfileForm, field: Field, hint: &str, control: El) -> El {
     form::field(field.label(), hint, form.error(field).as_deref(), control).key(field.whole())
 }
 
@@ -343,6 +343,9 @@ fn input(form: &ProfileForm, field: Field, value: &TextEdit, hint: &str) -> El {
     if field == Field::Name {
         input = input.autofocus();
     }
+    if field == Field::Tags {
+        input = input.placeholder(hint);
+    }
     input.build(&theme().kit).key(field.key())
 }
 
@@ -354,8 +357,8 @@ fn identity(form: &ProfileForm) -> El {
         .w_full()
         .gap(theme().space.lg)
         .items_start()
-        .child(labelled(form, Field::Name, "", name).w(0.0).grow(1.0))
-        .child(labelled(form, Field::Tags, hint, tags).w(0.0).grow(1.0))
+        .child(labeled(form, Field::Name, "", name).w(0.0).grow(1.0))
+        .child(labeled(form, Field::Tags, "", tags).w(0.0).grow(1.0))
 }
 
 fn number(form: &ProfileForm, field: Field, value: &NumberFieldState, max: f64, step: f64) -> El {
@@ -420,7 +423,7 @@ fn link(form: &ProfileForm) -> El {
                     tx.focus(Field::Link.key(), tx.by_keys());
                 }
             });
-        return labelled(
+        return labeled(
             form,
             field,
             "The server code is saved with the profile but never shown.",
@@ -456,12 +459,12 @@ fn link(form: &ProfileForm) -> El {
         .center_y()
         .child(input(form, field, &form.link, &hint).w(0.0).grow(1.0))
         .children(keep);
-    labelled(form, field, &hint, control)
+    labeled(form, field, &hint, control)
 }
 
 fn windows(s: &Ui, form: &ProfileForm) -> El {
     let t = theme();
-    let count = labelled(
+    let count = labeled(
         form,
         Field::Windows,
         &format!("1 to {MAX_WINDOWS}"),
@@ -506,7 +509,7 @@ fn windows(s: &Ui, form: &ProfileForm) -> El {
         (true, Some(ms)) => format!("{} after each window", profiles::seconds(ms as u64)),
         (true, None) => format!("0 to {MAX_STAGGER_MS} ms"),
     };
-    let delay = labelled(
+    let delay = labeled(
         form,
         Field::Delay,
         &hint,
@@ -593,13 +596,13 @@ fn notes(form: &ProfileForm) -> El {
         .on_focus_change(move |s: &mut Ui, focused, tx| focus_moved(s, field, focused, tx))
         .build(&theme().kit)
         .key(field.key());
-    labelled(form, field, hint, area)
+    labeled(form, field, hint, area)
 }
 
 fn arguments(form: &ProfileForm) -> El {
     let hint = "Passed to Roblox when it starts. Quotes keep words together.";
     let input = input(form, Field::Args, &form.args, hint);
-    labelled(form, Field::Args, hint, input)
+    labeled(form, Field::Args, hint, input)
 }
 
 pub fn view(s: &Ui, form: &ProfileForm, room: Room, _layer: &mut Vec<El>) -> El {
@@ -825,6 +828,12 @@ mod tests {
             assert!(!focused(&rt).contains("dialog-close"), "it was passed by");
         }
         assert!(in_view(&rt, Field::Notes) && !in_view(&rt, Field::Name));
+    }
+
+    #[test]
+    fn every_field_shows_without_scrolling_in_a_new_window() {
+        let (rt, _end) = editing(farm(), WIDE);
+        assert!(in_view(&rt, Field::Notes));
     }
 
     #[test]

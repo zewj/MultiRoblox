@@ -220,6 +220,21 @@ fn an_order_can_bring_its_own_delay() {
 }
 
 #[test]
+fn a_new_general_delay_counts_for_launches_that_still_wait() {
+    let mut rig = Rig::new(MockBackend::new());
+    rig.send(UiCommand::Launch(LaunchOrder {
+        hold: true,
+        ..order(2)
+    }));
+    rig.configure(|config| config.rules.stagger_ms = 10_000);
+    rig.send(UiCommand::StartQueue);
+    rig.run(secs(9));
+    assert_eq!(rig.mock().launches.len(), 1);
+    rig.run(secs(2));
+    assert_eq!(rig.mock().launches.len(), 2);
+}
+
+#[test]
 fn only_as_many_start_at_once_as_the_rules_allow() {
     let mut mock = MockBackend::new();
     mock.script(Outcome::Opens(secs(10)));
@@ -371,6 +386,25 @@ fn a_new_order_starts_a_new_batch_only_when_the_last_one_is_done() {
 }
 
 #[test]
+fn a_batch_reports_only_what_it_started() {
+    let mut rig = Rig::with(MockBackend::new(), instant);
+    rig.send(UiCommand::Launch(LaunchOrder {
+        hold: true,
+        ..order(2)
+    }));
+    rig.launch(1);
+    rig.run(secs(10));
+    rig.send(UiCommand::StartQueue);
+    rig.run(secs(10));
+    assert_eq!(rig.notices(), [done("2 clients started")]);
+
+    rig.launch(3);
+    rig.send(UiCommand::KillAll);
+    rig.run(secs(20));
+    assert_eq!(rig.notices(), []);
+}
+
+#[test]
 fn a_launch_uses_its_own_player_before_the_chosen_one() {
     let mut rig = Rig::with(MockBackend::new(), |config| {
         instant(config);
@@ -435,6 +469,21 @@ fn launching_takes_a_released_lock_back() {
 }
 
 #[test]
+fn a_released_lock_goes_to_an_open_client() {
+    let mut mock = MockBackend::new();
+    mock.open_client(secs(60));
+    let mut rig = Rig::new(mock);
+    rig.send(UiCommand::SetLock(false));
+    assert_eq!(rig.logged("The next launch takes it back"), 0);
+    rig.send(UiCommand::SetLock(true));
+    let LockStatus::Blocked(error) = rig.engine.snapshot().lock else {
+        panic!("the client keeps it");
+    };
+    assert_eq!(error.summary, "A running Roblox client owns the lock");
+    assert!(!error.cause.contains("before MultiRoblox started"));
+}
+
+#[test]
 fn the_lock_is_taken_as_soon_as_its_owner_closes() {
     let mut mock = MockBackend::new();
     mock.lock_elsewhere();
@@ -492,6 +541,19 @@ fn a_launch_gets_its_own_process_and_not_one_opened_by_hand() {
 }
 
 #[test]
+fn a_launch_never_takes_a_client_that_was_open_before_it() {
+    let mut rig = Rig::new(MockBackend::new());
+    rig.send(UiCommand::SetWatching(false));
+    rig.run(secs(30));
+    let by_hand = rig.mock().open_client(secs(3_600));
+    rig.send(UiCommand::Launch(places(&[1])));
+    rig.send(UiCommand::Stop(vec![1]));
+    rig.run(secs(20));
+    assert_eq!(rig.states(), ["Exited", "Running"]);
+    assert!(rig.mock().is_open(by_hand) && rig.view(2).adopted);
+}
+
+#[test]
 fn links_get_their_processes_in_launch_order() {
     let mut rig = Rig::with(MockBackend::new(), instant);
     rig.send(UiCommand::Launch(places(&[1, 2, 3])));
@@ -502,14 +564,13 @@ fn links_get_their_processes_in_launch_order() {
 }
 
 #[test]
-fn a_reused_process_id_is_a_new_client() {
+fn setting_the_system_clock_back_changes_nothing() {
     let mut mock = MockBackend::new();
-    let pid = mock.open_client(secs(100));
+    mock.open_client(secs(100));
     let mut rig = Rig::new(mock);
-    rig.mock().reuse_pid(pid);
+    rig.mock().set_clock_back(secs(60));
     rig.run(secs(1));
-    assert_eq!(rig.states(), ["Exited", "Running"]);
-    assert_eq!(rig.pid(2), pid);
+    assert_eq!(rig.states(), ["Running"]);
 }
 
 #[test]
@@ -700,6 +761,26 @@ fn stopping_a_launch_ends_its_process_when_it_shows_up() {
 }
 
 #[test]
+fn stopping_a_launch_that_closed_early_spares_the_next_client() {
+    for way in [UiCommand::Stop(vec![1]), UiCommand::KillAll] {
+        let mut mock = MockBackend::new();
+        mock.script(Outcome::ClosesEarly {
+            after: secs(1),
+            code: 3,
+        });
+        let mut rig = Rig::new(mock);
+        rig.launch(1);
+        rig.run(secs(3));
+        assert_eq!(rig.states(), ["Starting"]);
+        rig.send(way);
+        assert_eq!(rig.state(1), exited(3, ExitCause::Stopped));
+        let by_hand = rig.mock().open_client(Duration::ZERO);
+        rig.run(secs(20));
+        assert!(rig.mock().is_open(by_hand));
+    }
+}
+
+#[test]
 fn killing_everything_empties_the_queue_and_reports_once() {
     let mut mock = MockBackend::new();
     for age in [90, 80, 70] {
@@ -768,6 +849,21 @@ fn restarting_opens_the_same_place_again() {
     rig.send(UiCommand::Restart(vec![1]));
     rig.run(secs(10));
     assert_eq!(rig.states(), ["Running"]);
+}
+
+#[test]
+fn a_restart_can_be_called_off_while_the_client_closes() {
+    let ways = [UiCommand::CancelQueue, UiCommand::Stop(vec![1])];
+    for way in ways {
+        let mut rig = Rig::new(MockBackend::new());
+        rig.launch(1);
+        rig.run(secs(10));
+        rig.send(UiCommand::Restart(vec![1]));
+        rig.send(way);
+        rig.run(secs(20));
+        assert_eq!(rig.states(), ["Exited"]);
+        assert_eq!(rig.mock().launches.len(), 1);
+    }
 }
 
 #[test]
@@ -912,6 +1008,22 @@ fn windows_are_arranged_once_the_whole_batch_is_open() {
 }
 
 #[test]
+fn held_launches_are_arranged_after_their_own_start() {
+    let mut rig = Rig::with(MockBackend::new(), instant);
+    rig.send(UiCommand::Launch(LaunchOrder {
+        hold: true,
+        tile: true,
+        ..order(2)
+    }));
+    rig.launch(1);
+    rig.run(secs(10));
+    assert!(rig.mock().tiled.is_empty());
+    rig.send(UiCommand::StartQueue);
+    rig.run(secs(10));
+    assert_eq!(rig.mock().tiled.len(), 1);
+}
+
+#[test]
 fn a_cancelled_batch_isnt_arranged() {
     let mut rig = Rig::new(MockBackend::new());
     rig.send(UiCommand::Launch(LaunchOrder {
@@ -940,11 +1052,11 @@ fn windows_are_numbered_and_get_their_name_back() {
     let third = mock.open_client(secs(70));
     let window = mock.scan(Duration::ZERO).unwrap()[1].window.unwrap();
     mock.set_title(window, "My farm");
-    let mut rig = Rig::with(mock, |config| config.behaviour.number_windows = true);
+    let mut rig = Rig::with(mock, |config| config.behavior.number_windows = true);
     assert_eq!(rig.mock().title(first), Some("Roblox #1"));
     assert_eq!(rig.mock().title(renamed), Some("My farm"));
     assert_eq!(rig.mock().title(third), Some("Roblox #3"));
-    rig.configure(|config| config.behaviour.number_windows = false);
+    rig.configure(|config| config.behavior.number_windows = false);
     assert_eq!(rig.mock().title(first), Some("Roblox"));
     assert_eq!(rig.mock().title(renamed), Some("My farm"));
 }
@@ -955,7 +1067,7 @@ fn clients_in_the_background_are_slowed_down_until_we_quit() {
     let mut mock = MockBackend::new();
     let pids = [90, 80, 70].map(|age| mock.open_client(secs(age)));
     let mut rig = Rig::with(mock, |config| {
-        config.behaviour.lower_background_priority = true;
+        config.behavior.lower_background_priority = true;
     });
     let priorities = |rig: &mut Rig| pids.map(|pid| rig.mock().priorities.get(&pid).copied());
     // Another program is in front, so nothing changes.
@@ -970,6 +1082,18 @@ fn clients_in_the_background_are_slowed_down_until_we_quit() {
     rig.engine.shutdown();
     assert_eq!(priorities(&mut rig), [Some(Normal); 3]);
     assert!(!rig.mock().holds_lock());
+}
+
+#[test]
+fn settling_saves_at_once_and_goes_on() {
+    let mut rig = Rig::new(MockBackend::new());
+    rig.configure(|config| config.rules.stagger_ms = 1234);
+    assert!(rig.mock().saved.is_empty(), "more changes may follow");
+    rig.send(UiCommand::Settle);
+    assert_eq!(rig.mock().saved[0].rules.stagger_ms, 1234);
+    assert!(rig.mock().holds_lock());
+    let answers = rig.take(|event| (event == UiEvent::Settled).then_some(()));
+    assert_eq!(answers.len(), 1);
 }
 
 #[test]
@@ -997,14 +1121,14 @@ fn a_report_leaves_the_clients_as_they_are() {
         let window = mock.scan(Duration::ZERO).unwrap()[0].window.unwrap();
         mock.set_title(window, "Roblox #7");
         let mut config = Config::default();
-        config.behaviour.number_windows = on;
-        config.behaviour.lower_background_priority = on;
+        config.behavior.number_windows = on;
+        config.behavior.lower_background_priority = on;
         let loaded = Loaded { config, note: None };
         let mut engine = Engine::new(mock, loaded, LogRing::default(), CancelFlag::default());
 
         let report: serde_json::Value = serde_json::from_str(&engine.survey()).unwrap();
         assert_eq!(report["clients"].as_array().unwrap().len(), 2);
-        assert_eq!(report["settings"]["behaviour"]["number_windows"], on);
+        assert_eq!(report["settings"]["behavior"]["number_windows"], on);
         let mock = &engine.backend;
         assert_eq!(mock.title(front), Some("Roblox #7"));
         assert!(mock.priorities.is_empty());
@@ -1031,7 +1155,7 @@ fn quits_once_after_the_last_client_closes() {
             .len()
     };
     let mut rig = Rig::with(MockBackend::new(), |config| {
-        config.behaviour.quit_with_roblox = true;
+        config.behavior.quit_with_roblox = true;
     });
     rig.run(secs(10));
     assert_eq!(quits(&mut rig), 0);
@@ -1117,13 +1241,13 @@ fn the_startup_entry_and_the_option_agree() {
     mock.autostart = true;
     let mut rig = Rig::new(mock);
     assert_eq!(autostarts(&mut rig), [true]);
-    assert!(rig.engine.config.behaviour.start_with_windows);
+    assert!(rig.engine.config.behavior.start_with_windows);
 
-    rig.configure(|config| config.behaviour.start_with_windows = false);
+    rig.configure(|config| config.behavior.start_with_windows = false);
     assert!(!rig.mock().autostart);
     rig.mock().autostart_error = Some(os(Action::ChangeAutostart, 5));
-    rig.configure(|config| config.behaviour.start_with_windows = true);
-    assert!(!rig.engine.config.behaviour.start_with_windows);
+    rig.configure(|config| config.behavior.start_with_windows = true);
+    assert!(!rig.engine.config.behavior.start_with_windows);
     assert_eq!(autostarts(&mut rig), [false]);
 }
 
@@ -1266,9 +1390,9 @@ fn random_use_keeps_every_rule() {
             restarting(config);
             config.rules.stagger_ms = seed % 3 * 700;
             config.rules.max_concurrent = seed as u32 % 4 + 1;
-            config.behaviour.number_windows = seed % 2 == 0;
-            config.behaviour.lower_background_priority = true;
-            config.behaviour.quit_with_roblox = true;
+            config.behavior.number_windows = seed % 2 == 0;
+            config.behavior.lower_background_priority = true;
+            config.behavior.quit_with_roblox = true;
         });
         for _ in 0..400 {
             match pick(6) {

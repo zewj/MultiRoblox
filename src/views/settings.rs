@@ -1,4 +1,4 @@
-//! Player path, look, behaviour, shortcuts and the settings file.
+//! Player path, look, behavior, shortcuts and the settings file.
 
 use crate::app;
 use crate::backend::{Notice, PlayerStatus};
@@ -46,7 +46,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>, room: Room, _layer: &mut Vec<El>) -> El {
                 "",
                 appearance(s, cx.system_reduced_motion()),
             ),
-            section(room, "Starting and closing", "", behaviour(s)),
+            section(room, "Starting and closing", "", behavior(s)),
             section(room, "Roblox windows", "", clients(s)),
             section(
                 room,
@@ -282,9 +282,9 @@ fn appearance(s: &Ui, system_still: bool) -> El {
     ])
 }
 
-fn behaviour(s: &Ui) -> El {
-    let does = &s.config.behaviour;
-    let no_tray = s.tray_error.is_some().then_some(
+fn behavior(s: &Ui) -> El {
+    let does = &s.config.behavior;
+    let no_tray = s.icon_missing().then_some(
         "Off because Windows didn't show the tray icon. Restart MultiRoblox to try again.",
     );
     rows(vec![
@@ -294,7 +294,7 @@ fn behaviour(s: &Ui) -> El {
             "MultiRoblox starts when you sign in and waits in the tray.",
             does.start_with_windows,
             None,
-            |s, on, tx| s.change(|config| config.behaviour.start_with_windows = on, tx),
+            |s, on, tx| s.change(|config| config.behavior.start_with_windows = on, tx),
         ),
         form::toggle(
             "start-minimized",
@@ -302,7 +302,7 @@ fn behaviour(s: &Ui) -> El {
             "Starts as a tray icon, without a window. Click the icon to open it.",
             does.start_minimized && no_tray.is_none(),
             no_tray,
-            |s, on, tx| s.change(|config| config.behaviour.start_minimized = on, tx),
+            |s, on, tx| s.change(|config| config.behavior.start_minimized = on, tx),
         ),
         form::toggle(
             "close-to-tray",
@@ -310,7 +310,7 @@ fn behaviour(s: &Ui) -> El {
             "The close button only hides the window, so the Roblox lock stays held. Quit from the tray menu.",
             s.stays_in_tray(),
             no_tray,
-            |s, on, tx| s.change(|config| config.behaviour.close_to_tray = on, tx),
+            |s, on, tx| s.change(|config| config.behavior.close_to_tray = on, tx),
         ),
         form::toggle(
             "quit-with-roblox",
@@ -318,13 +318,13 @@ fn behaviour(s: &Ui) -> El {
             "MultiRoblox quits by itself once every Roblox client has closed.",
             does.quit_with_roblox,
             None,
-            |s, on, tx| s.change(|config| config.behaviour.quit_with_roblox = on, tx),
+            |s, on, tx| s.change(|config| config.behavior.quit_with_roblox = on, tx),
         ),
     ])
 }
 
 fn clients(s: &Ui) -> El {
-    let does = &s.config.behaviour;
+    let does = &s.config.behavior;
     rows(vec![
         form::toggle(
             "number-windows",
@@ -332,7 +332,7 @@ fn clients(s: &Ui) -> El {
             "Names them Roblox #1, Roblox #2 and so on, so you can tell them apart in the taskbar.",
             does.number_windows,
             None,
-            |s, on, tx| s.change(|config| config.behaviour.number_windows = on, tx),
+            |s, on, tx| s.change(|config| config.behavior.number_windows = on, tx),
         ),
         form::toggle(
             "lower-priority",
@@ -340,7 +340,7 @@ fn clients(s: &Ui) -> El {
             "The client you are playing keeps normal CPU priority. The others get less until you switch to them.",
             does.lower_background_priority,
             None,
-            |s, on, tx| s.change(|config| config.behaviour.lower_background_priority = on, tx),
+            |s, on, tx| s.change(|config| config.behavior.lower_background_priority = on, tx),
         ),
     ])
 }
@@ -519,14 +519,14 @@ mod tests {
             ("reduce-motion", |c| c.interface.reduce_motion ^= true),
             ("always-on-top", |c| c.interface.always_on_top ^= true),
             ("start-with-windows", |c| {
-                c.behaviour.start_with_windows ^= true;
+                c.behavior.start_with_windows ^= true;
             }),
-            ("start-minimized", |c| c.behaviour.start_minimized ^= true),
-            ("close-to-tray", |c| c.behaviour.close_to_tray ^= true),
-            ("quit-with-roblox", |c| c.behaviour.quit_with_roblox ^= true),
-            ("number-windows", |c| c.behaviour.number_windows ^= true),
+            ("start-minimized", |c| c.behavior.start_minimized ^= true),
+            ("close-to-tray", |c| c.behavior.close_to_tray ^= true),
+            ("quit-with-roblox", |c| c.behavior.quit_with_roblox ^= true),
+            ("number-windows", |c| c.behavior.number_windows ^= true),
             ("lower-priority", |c| {
-                c.behaviour.lower_background_priority ^= true;
+                c.behavior.lower_background_priority ^= true;
             }),
         ];
         let (mut rt, end) = page(TALL, |_| {});
@@ -631,7 +631,7 @@ mod tests {
         let (mut rt, _end) = page(TALL, |_| {});
         for (key, file) in [
             ("copy-player", r"\RobloxPlayerBeta.exe"),
-            ("copy-settings-path", "settings.json"),
+            ("copy-settings-path", "config.json"),
         ] {
             click(&mut rt, key);
             let copied = rt.take_copy_request().expect("something was copied");

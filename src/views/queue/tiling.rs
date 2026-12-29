@@ -128,7 +128,7 @@ fn preview(layout: TileLayout, lit: bool) -> El {
             TileLayout::Cascade => [n * 0.13, n * 0.13, 0.6, 0.6],
             TileLayout::SideBySide => [n / 4.0, 0.0, 0.25, 1.0],
         };
-        // A point of the monitor shows on every side, so neighbours stay apart.
+        // A point of the monitor shows on every side, so neighbors stay apart.
         el().absolute(x * w + 2.0, y * h + 2.0)
             .size(wide * w - 2.0, high * h - 2.0)
             .radius(2.0)

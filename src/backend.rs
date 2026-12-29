@@ -173,6 +173,8 @@ pub enum UiCommand {
     Configure(Box<Config>),
     Export(PathBuf),
     OpenConfigFolder,
+    /// Tidies up as `Shutdown` does, answers with `Settled` and goes on.
+    Settle,
     Shutdown,
 }
 
@@ -190,6 +192,8 @@ pub enum UiEvent {
     Autostart(bool),
     /// The last client closed and the settings say to quit with it.
     QuitRequested,
+    /// Everything that waited to be saved when `Settle` came is saved.
+    Settled,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

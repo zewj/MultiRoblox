@@ -17,7 +17,7 @@ const OPEN: f32 = 240.0;
 /// How much of the dimmed page stays in view above the drawer at full height.
 const PEEK: f32 = 40.0;
 /// Below this width the drawer's buttons show only their icons.
-const SHORT_BELOW: f32 = 900.0;
+const SHORT_BELOW: f32 = 960.0;
 
 /// Puts the drawer under `page`, or over it when it is at full height.
 pub fn wrap(s: &Ui, _cx: &mut Cx<Ui>, room: Room, page: El) -> El {
@@ -35,6 +35,8 @@ pub fn wrap(s: &Ui, _cx: &mut Cx<Ui>, room: Room, page: El) -> El {
                 el().key("drawer-scrim")
                     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .fill(theme().c.scrim)
+                    // The drawer's own button does the same and has a name.
+                    .a11y_hidden()
                     .transition(motion::fade())
                     .on_press(|s: &mut Ui| s.drawer = Drawer::Open),
             )
@@ -247,6 +249,16 @@ mod tests {
     }
 
     #[test]
+    fn everything_has_a_name_at_full_height() {
+        let (rt, _end) = open(WIDE, |s| {
+            scenes::instances_populated(s);
+            s.drawer = Drawer::Full;
+        });
+        let issues = rt.a11y_audit();
+        assert!(issues.is_empty(), "{issues:#?}");
+    }
+
+    #[test]
     fn escape_closes_one_thing_at_a_time() {
         let (mut rt, _end) = open(WIDE, |s| {
             scenes::instances_populated(s);
@@ -270,6 +282,30 @@ mod tests {
         click(&mut rt, "drawer-size");
         let page = rect(&rt, "drawer")[1] - top;
         assert!(page >= 180.0, "the page is left with {page}");
+    }
+
+    #[test]
+    fn the_search_ends_before_the_buttons_beside_it() {
+        use crate::backend::UiEvent;
+        use crate::logging::{LogLine, Severity};
+
+        let line = |seq: u64| LogLine {
+            seq,
+            at: chrono::Local::now(),
+            severity: Severity::ALL[seq as usize % 3],
+            instance: None,
+            text: format!("Line {seq}").into(),
+        };
+        for width in (800..1300).step_by(20) {
+            let (rt, _end) = open((width as f32, 700.0), |s| {
+                scenes::instances_populated(s);
+                s.apply(UiEvent::Log((100..1100).map(line).collect()), 0.0);
+                s.drawer = Drawer::Open;
+            });
+            let [x, _, w, _] = rect(&rt, "log-search");
+            let follow = rect(&rt, "log-follow")[0];
+            assert!(x + w <= follow, "{} reaches {follow} at {width}", x + w);
+        }
     }
 
     #[test]

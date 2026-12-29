@@ -91,8 +91,14 @@ impl BackendError {
                 (ERROR_ACCESS_DENIED, Action::CreateLock) => {
                     "A program running as administrator owns the lock. Close it, or run MultiRoblox as administrator."
                 }
-                (ERROR_ACCESS_DENIED, _) => {
+                (
+                    ERROR_ACCESS_DENIED,
+                    Action::CloseClient | Action::TileWindows | Action::ChangePriority,
+                ) => {
                     "Windows denied access. The client was probably started as administrator, so MultiRoblox needs to run as administrator too."
+                }
+                (ERROR_ACCESS_DENIED, _) => {
+                    "Windows denied access. A security program or a rule on this PC is probably blocking it."
                 }
                 (ERROR_FILE_NOT_FOUND | ERROR_NO_ASSOCIATION, Action::OpenLink) => {
                     "Windows has no program registered for it. Reinstalling Roblox usually fixes this."
@@ -103,12 +109,12 @@ impl BackendError {
                 io::ErrorKind::PermissionDenied => {
                     "Windows denied access to that file or folder. It may be read-only or open in another program."
                 }
-                io::ErrorKind::NotFound => "The file or folder doesn't exist any more.",
+                io::ErrorKind::NotFound => "The file or folder doesn't exist anymore.",
                 io::ErrorKind::StorageFull => "The drive is full.",
                 _ => "The drive or folder didn't accept the request. The code below says why.",
             },
             BackendError::LockHeldByRoblox => {
-                "Roblox was already open before MultiRoblox started. Close every Roblox window and MultiRoblox takes the lock by itself."
+                "Roblox was open while MultiRoblox didn't have the lock. Close every Roblox window and MultiRoblox takes the lock by itself."
             }
             BackendError::LockHeldElsewhere => {
                 "This is probably a second multi-instance tool. Close it and MultiRoblox takes the lock by itself."
@@ -198,7 +204,7 @@ fn win32_code(code: u32) -> String {
     format!("{name} ({code})")
 }
 
-/// Crashes exit with an NTSTATUS, which is only recognisable in hex.
+/// Crashes exit with an NTSTATUS, which is only recognizable in hex.
 pub fn exit_code(code: u32) -> String {
     if code > 0xFFFF {
         format!("0x{code:08X}")
@@ -280,5 +286,30 @@ mod tests {
         assert_eq!(odd.code(), "Win32 error 1234");
         assert_eq!(exit_code(1), "1");
         assert_eq!(exit_code(0xC000_0005), "0xC0000005");
+    }
+
+    #[test]
+    fn only_actions_on_a_client_blame_the_client() {
+        let blames = |action| {
+            let code = ERROR_ACCESS_DENIED;
+            let cause = BackendError::Os { action, code }.info(None).cause;
+            cause.contains("The client was probably started as administrator")
+        };
+        for action in [
+            Action::CloseClient,
+            Action::TileWindows,
+            Action::ChangePriority,
+        ] {
+            assert!(blames(action), "{action:?}");
+        }
+        for action in [
+            Action::StartClient,
+            Action::OpenLink,
+            Action::OpenFolder,
+            Action::ChangeAutostart,
+            Action::ListProcesses,
+        ] {
+            assert!(!blames(action), "{action:?}");
+        }
     }
 }

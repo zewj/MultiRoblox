@@ -110,7 +110,7 @@ fn run(hidden: bool, page: Page, log: LogRing) -> ExitCode {
     let settings = config::file();
     let loaded = config::load(&settings);
     let config = loaded.config.clone();
-    let hidden = hidden || config.behaviour.start_minimized;
+    let hidden = hidden || config.behavior.start_minimized;
     let wake = window.clone();
     let worker = worker::start(
         move || WindowsBackend::new(Some(settings)),
@@ -138,14 +138,15 @@ fn run(hidden: bool, page: Page, log: LogRing) -> ExitCode {
         }
     }
     // Without the icon, nothing on screen would say that it runs.
-    let hidden = hidden && ui.tray.is_some();
+    let hidden = hidden && !ui.icon_missing();
+    ui.closed = hidden;
     let on_show = window.clone();
     platform::spawn_show_listener(move || on_show.open());
 
     let app = lifecycle(app.with_state(ui)).on_window(move |native| {
         let native = native.clone();
-        window.update_if(move |ui, _| {
-            ui.attach(native);
+        window.update_if(move |ui, tx| {
+            ui.attach(native, tx);
             false
         });
     });
@@ -164,17 +165,16 @@ fn lifecycle(app: App<Ui>) -> App<Ui> {
                 return;
             }
             if ui.stays_in_tray() {
+                ui.closed = true;
                 info!("The window is closed. MultiRoblox keeps running next to the clock.");
             } else {
                 tx.quit();
             }
         })
-        .on_quit(|ui, _| {
-            // Windows may end the process as soon as this returns.
-            if rune::quit_reason() == Some(QuitReason::SessionEnd)
-                && let Some(worker) = ui.shut_down()
-            {
-                worker.wait(QUIT_PATIENCE);
+        .on_quit(|ui, tx| {
+            // Windows may end the process as soon as this returns, or call the sign-out off.
+            if rune::quit_reason() == Some(QuitReason::SessionEnd) {
+                ui.settle(QUIT_PATIENCE, tx);
             }
         })
         .on_quit_cleanup(QUIT_PATIENCE, |ui, done, _| {
@@ -209,7 +209,7 @@ fn doctor(log: LogRing) -> ExitCode {
     }
     let mut loaded = config::load(&config::file());
     // Otherwise the startup entry would move to this copy. The report shows what is really set.
-    loaded.config.behaviour.start_with_windows = false;
+    loaded.config.behavior.start_with_windows = false;
     let backend = WindowsBackend::new(None);
     let report = Engine::new(backend, loaded, log, CancelFlag::default()).survey();
 
@@ -229,10 +229,11 @@ fn doctor(log: LogRing) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::UiCommand;
+    use crate::backend::{Notice, UiCommand, UiEvent};
     use crate::config::Config;
+    use crate::mock_backend::MockBackend;
     use crate::worker::{WorkerEnd, channel};
-    use rune::{CloseResponse, Env, QuitCleanupStatus, Runtime, Shell};
+    use rune::{CloseResponse, Env, QuitCleanupStatus, Runtime, Shell, Tx};
 
     fn window(setup: impl FnOnce(&mut Ui)) -> (Runtime<Ui>, WorkerEnd) {
         let (link, end) = channel();
@@ -252,7 +253,7 @@ mod tests {
             (true, Some("no tray".to_owned()), false),
         ] {
             let (mut rt, _end) = window(|ui| {
-                ui.config.behaviour.close_to_tray = close_to_tray;
+                ui.config.behavior.close_to_tray = close_to_tray;
                 ui.tray_error = tray_error;
             });
             assert_eq!(rt.request_close(), CloseResponse::Close);
@@ -262,23 +263,57 @@ mod tests {
     }
 
     #[test]
-    fn quitting_tells_the_worker_and_halts_waiting_launches() {
-        for reason in [QuitReason::User, QuitReason::SessionEnd] {
-            let (mut rt, end) = window(|ui| ui.config.behaviour.close_to_tray = true);
-            rt.request_quit(reason);
-            // The cleanup finishes on a thread of its own, but its limit counts frames.
-            for _ in 0..100 {
-                if rt.window_closed() {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(5));
-                rt.frame(1.0 / 60.0);
+    fn messages_wait_while_the_window_is_closed() {
+        let (mut rt, end) = window(|ui| ui.config.behavior.close_to_tray = true);
+        rt.request_close();
+        let warning = Notice::Warning("The settings file was damaged".into());
+        end.events.send(UiEvent::Notice(warning)).unwrap();
+        rt.update(|ui, _| {
+            for minute in 0..3 {
+                ui.poll(0.0, &mut Tx::at(f64::from(minute) * 60.0));
             }
-            assert!(rt.window_closed(), "{reason:?}");
-            assert_ne!(rt.quit_cleanup_status(), QuitCleanupStatus::Waiting);
-            assert!(end.cancel.is_raised());
-            let told: Vec<_> = end.commands.try_iter().collect();
-            assert_eq!(told, [UiCommand::Shutdown], "{reason:?}");
+            assert_eq!(ui.toasts.list().len(), 1);
+        });
+    }
+
+    #[test]
+    fn quitting_tells_the_worker_and_halts_waiting_launches() {
+        let (mut rt, end) = window(|ui| ui.config.behavior.close_to_tray = true);
+        rt.request_quit(QuitReason::User);
+        // The cleanup finishes on a thread of its own, but its limit counts frames.
+        for _ in 0..100 {
+            if rt.window_closed() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+            rt.frame(1.0 / 60.0);
         }
+        assert!(rt.window_closed());
+        assert_ne!(rt.quit_cleanup_status(), QuitCleanupStatus::Waiting);
+        assert!(end.cancel.is_raised());
+        let told: Vec<_> = end.commands.try_iter().collect();
+        assert_eq!(told, [UiCommand::Shutdown]);
+    }
+
+    #[test]
+    fn a_sign_out_that_is_called_off_leaves_everything_working() {
+        let loaded = config::Loaded {
+            config: Config::default(),
+            note: None,
+        };
+        let (link, finished) =
+            worker::start(MockBackend::new, loaded, LogRing::default(), || {}).unwrap();
+        let mut ui = Ui::new(link, Config::default());
+        ui.worker = Some(finished);
+        let app = lifecycle(app::spec().with_state(ui));
+        let mut rt = app.headless_runtime(app::MIN_SIZE, Env::new(true, 1.0));
+        rt.frame(1.0 / 60.0);
+        // Windows asks every program before it signs out, and any of them can refuse.
+        rt.request_quit(QuitReason::SessionEnd);
+        rt.update(|ui, tx| {
+            ui.refresh(tx);
+            assert_eq!(ui.toasts.list(), [], "the worker still listens");
+            assert!(ui.worker.is_some());
+        });
     }
 }

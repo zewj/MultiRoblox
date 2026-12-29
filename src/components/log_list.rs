@@ -2,12 +2,12 @@
 //! at the same time.
 
 use super::{Button, form, icons};
-use crate::backend::Notice;
 use crate::log_view::TIME;
 use crate::logging::{LogLine, Severity};
 use crate::motion::{PRESS_SCALE, SPRING_SNAP};
 use crate::state::Ui;
 use crate::theme::{Tone, theme};
+use crate::toasts;
 use crate::util;
 use crate::views::LOG_SEARCH;
 use rune::{Color, El, GrowthSpec, Icon, ScrollSpec, Spring, Tx, col, icon, row, text};
@@ -192,10 +192,8 @@ pub fn actions(s: &Ui, icon_only: bool) -> El {
                 .help("Copy the lines shown here")
                 .blocked((shown == 0).then_some("No lines are shown, so there is nothing to copy"))
                 .on_press(|s, tx| {
-                    tx.copy(s.log.copy_text());
-                    let copied = util::count(s.log.shown_len(), "line");
-                    s.toasts
-                        .push(Notice::Done(format!("Copied {copied}")), tx.clock());
+                    let lines = util::count(s.log.shown_len(), "line");
+                    toasts::copy(&lines, &s.log.copy_text(), tx);
                 }),
         )
         .child(
@@ -234,7 +232,7 @@ fn line(line: &LogLine) -> El {
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .wrap(),
+                .wrap_anywhere(),
         )
 }
 
@@ -338,12 +336,12 @@ pub fn scope_note(s: &Ui) -> Option<El> {
 pub mod tests {
     use super::*;
     use crate::app::tests::{WIDE, click, open, press, rect, sent, settle, shows};
-    use crate::backend::UiEvent;
+    use crate::backend::{Notice, UiEvent};
     use crate::logging::CAPACITY;
     use crate::scenes;
     use crate::state::Drawer;
     use crate::worker::WorkerEnd;
-    use rune::{Key, Runtime, clipboard};
+    use rune::{CopyError, Key, Runtime, clipboard};
     use std::ops::Range;
 
     pub fn read<T>(rt: &mut Runtime<Ui>, get: impl FnOnce(&Ui) -> T) -> T {
@@ -427,8 +425,21 @@ pub mod tests {
         assert_eq!(copied.lines().count(), 2);
         assert!(copied.contains(" WARN  Test client: Closed unexpectedly"));
         assert!(copied.contains(" ERROR Farm 2: Roblox closed before its window opened"));
+        settle(&mut rt);
         let said = read(&mut rt, |s| s.toasts.list()[0].notice.clone());
-        assert_eq!(said, Notice::Done("Copied 2 lines".into()));
+        assert_eq!(said, Notice::Done("Copied the 2 lines".into()));
+    }
+
+    #[test]
+    fn copying_nothing_is_not_called_a_success() {
+        let (mut rt, _end) = drawer(scenes::instances_populated);
+        rt.click("log-copy");
+        let copied = rt.take_copy_request().expect("a copy");
+        let busy = CopyError::Failed("OpenClipboard failed (5)".into());
+        rt.complete_copy(copied.id().expect("an answer is awaited"), Err(busy));
+        settle(&mut rt);
+        let said = read(&mut rt, |s| s.toasts.list()[0].notice.clone());
+        assert!(matches!(said, Notice::Error(_)));
     }
 
     #[test]

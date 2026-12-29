@@ -128,6 +128,16 @@ impl Toasts {
         self.list.len() != before
     }
 
+    /// Gives every message its full time again, for when someone can see them at last.
+    pub fn restart(&mut self, now: f64) {
+        for toast in &mut self.list {
+            toast.timer = match toast.timer {
+                Timer::Forever => Timer::Forever,
+                Timer::Until(_) | Timer::Held { .. } => Timer::Until(now + STAYS),
+            };
+        }
+    }
+
     /// When the next one is due to leave.
     pub fn next_due(&self) -> Option<f64> {
         self.list
@@ -187,6 +197,18 @@ mod tests {
         let id = toasts.list()[0].id;
         toasts.dismiss(id);
         assert!(toasts.list().is_empty());
+    }
+
+    #[test]
+    fn a_new_window_gives_every_message_its_full_time() {
+        let mut toasts = Toasts::default();
+        toasts.push(error(), 0.0);
+        toasts.push(done("Saved"), 0.0);
+        toasts.restart(3600.0);
+        assert_eq!(toasts.next_due(), Some(3604.0));
+        assert!(!toasts.expire(3603.9));
+        assert!(toasts.expire(3604.0));
+        assert_eq!(toasts.list().len(), 1, "errors stay anyway");
     }
 
     #[test]

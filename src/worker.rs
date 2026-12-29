@@ -14,7 +14,7 @@ const EVENTS: usize = 256;
 /// How soon to try again when the interface hasn't made room for more events.
 const FULL_RETRY: Duration = Duration::from_millis(50);
 
-/// The interface's end. Nothing on it blocks.
+/// The interface's end.
 pub struct Link {
     commands: SyncSender<UiCommand>,
     events: Receiver<UiEvent>,
@@ -72,6 +72,11 @@ impl Link {
 
     pub fn next_event(&self) -> Option<UiEvent> {
         self.events.try_recv().ok()
+    }
+
+    /// The only call here that blocks, for at most `limit`.
+    pub fn wait_for_event(&self, limit: Duration) -> Option<UiEvent> {
+        self.events.recv_timeout(limit).ok()
     }
 }
 

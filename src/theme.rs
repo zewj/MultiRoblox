@@ -26,7 +26,7 @@ const MUTEX: u32 = 0x38BDF8;
 const ACCENT: u32 = 0x4F7CFF;
 const ACCENT_LIGHT: u32 = 0x6690FF;
 
-/// What a colour says. It never says it alone: words or an icon go with it.
+/// What a color says. It never says it alone: words or an icon go with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
     Running,
@@ -303,7 +303,7 @@ mod tests {
     use rune_kit::over;
 
     fn ratio(a: Color, b: Color) -> f32 {
-        // Colours hold linear light, which is what WCAG's luminance is defined on.
+        // Colors hold linear light, which is what WCAG's luminance is defined on.
         let light = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
         let (a, b) = (light(a), light(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
@@ -319,7 +319,7 @@ mod tests {
     ];
 
     #[test]
-    fn colours_meet_wcag_contrast_on_every_surface() {
+    fn colors_meet_wcag_contrast_on_every_surface() {
         assert!((ratio(Color::WHITE, Color::BLACK) - 21.0).abs() < 0.01);
         let t = theme();
         let (c, k) = (&t.c, &t.kit.c);

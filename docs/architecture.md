@@ -47,10 +47,10 @@ inside a slow Windows call.
 | Clients | `Focus`, `Stop`, `KillAll`, `Dismiss`, `Rename`, `Tile` |
 | Watching | `Refresh`, `SetWatching`, `SetLock` |
 | Files | `Configure`, `Export`, `OpenConfigFolder` |
-| Ending | `Shutdown` |
+| Ending | `Settle` (save now, because Windows is signing out), `Shutdown` |
 
 `UiEvent`s come back through a channel for 256: `Elevated`, `Player`, `Snapshot`, `Audit`, `Log`,
-`Notice`, `Autostart` and `QuitRequested`. The engine keeps what doesn't fit and sends it later.
+`Notice`, `Autostart`, `QuitRequested` and `Settled`. The engine keeps what doesn't fit and sends it later.
 
 ## The life of a client
 
@@ -83,7 +83,7 @@ Clients that were already open are adopted: they start out as `Running`, and are
 | `queue.rs`, `instance.rs` | Whose turn it is, and the state machine |
 | `platform/` | Every Win32 call, one file per job |
 | `mock_backend.rs`, `scenes.rs` | A simulated Windows, and named scenes played out on it |
-| `config.rs` | Settings: versions, migration, and saving in one step |
+| `config.rs` | Settings: versions, migration from version 1, and saving in one step |
 | `logging.rs`, `redact.rs`, `diagnostics.rs` | The log, and what is taken out of it before anyone sees it |
 
 What became of the files in version 1:

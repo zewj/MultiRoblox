@@ -237,6 +237,9 @@ fn client(s: &Ui, client: &Row, stage: f32) -> El {
                             text(view.label.as_str())
                                 .font(t.ty.label)
                                 .color(t.c.text_primary)
+                                // Only as wide as the name, or an Arabic one goes to the far end.
+                                .self_start()
+                                .max_w_full()
                                 .truncate()
                                 .help_when_truncated(view.label.as_str()),
                         )
@@ -383,6 +386,21 @@ mod tests {
             "{queued} {starting} {running}"
         );
         assert_eq!(running, failed);
+    }
+
+    #[test]
+    fn a_name_takes_only_the_room_it_needs() {
+        const NAME: &str = "حساب التداول";
+        let (rt, _end) = open(WIDE, |s| {
+            scenes::queue_held(s);
+            let mut clients: Vec<_> = s.rows.all().iter().map(|row| row.view.clone()).collect();
+            clients[0].label = NAME.into();
+            s.rows.set(clients);
+        });
+        let all = rt.elements();
+        let name = all.iter().find(|e| e.text.as_deref() == Some(NAME));
+        let width = name.expect("the client waits").rect[2];
+        assert!(width < 120.0, "{width}");
     }
 
     #[test]

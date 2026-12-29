@@ -18,8 +18,6 @@ const SCAN_BUSY: Duration = Duration::from_millis(400);
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
 /// Updaters end before the client they start shows up.
 const HANDOVER: Duration = Duration::from_secs(10);
-/// Uptime may drop this much when the system clock is corrected.
-const CLOCK_SLACK: Duration = Duration::from_secs(5);
 /// Windows counts CPU time in steps of 16 ms, which distorts anything shorter.
 const SHORTEST_SAMPLE: Duration = Duration::from_millis(250);
 /// The title every client gives its window.
@@ -28,16 +26,7 @@ const TITLE: &str = "Roblox";
 /// A launch whose process ended before a window opened.
 pub(super) struct Lost {
     at: Duration,
-    code: Option<u32>,
-}
-
-/// Windows reuses process ids, so a much younger process isn't the one we knew.
-fn is_same(known: &ProcessInfo, fresh: &ProcessInfo) -> bool {
-    let younger = known
-        .uptime
-        .zip(fresh.uptime)
-        .is_some_and(|(before, after)| after + CLOCK_SLACK < before);
-    known.pid == fresh.pid && !younger
+    pub code: Option<u32>,
 }
 
 impl Row {
@@ -146,7 +135,8 @@ impl<B: Backend> Engine<B> {
         let mut ended = Vec::new();
         for row in &mut self.rows {
             let Some(known) = &row.process else { continue };
-            match found.iter().position(|fresh| is_same(known, fresh)) {
+            // The backend holds a handle to it, so Windows can't reuse its id before a scan misses it.
+            match found.iter().position(|fresh| fresh.pid == known.pid) {
                 Some(at) => row.update(found.swap_remove(at), self.now, processors),
                 None => ended.push(row.id),
             }
@@ -267,7 +257,7 @@ impl<B: Backend> Engine<B> {
         if matches!(self.lock, LockStatus::Held { .. }) {
             return;
         }
-        let client_open = self.rows.iter().any(|row| row.process.is_some());
+        let client_open = self.client_open();
         let recovery = Some(Recovery::TakeLock);
         let status = match self.backend.acquire_lock() {
             Ok(()) => LockStatus::Held {
@@ -312,8 +302,19 @@ impl<B: Backend> Engine<B> {
         } else if self.lock != LockStatus::Released {
             self.backend.release_lock();
             self.lock = LockStatus::Released;
-            info!("Released the Roblox lock. The next launch takes it back.");
+            if self.client_open() {
+                info!(
+                    "Released the Roblox lock. An open client has it now and keeps it until every client is closed."
+                );
+            } else {
+                info!("Released the Roblox lock. The next launch takes it back.");
+            }
         }
+    }
+
+    /// Open clients ask for the lock four times a second, so a free one is theirs at once.
+    fn client_open(&self) -> bool {
+        self.rows.iter().any(|row| row.process.is_some())
     }
 
     /// Names the windows "Roblox #1" and so on, or gives them their own name back.
@@ -329,7 +330,7 @@ impl<B: Backend> Engine<B> {
             if process.title != TITLE && !process.title.starts_with("Roblox #") {
                 continue;
             }
-            let title = if self.config.behaviour.number_windows {
+            let title = if self.config.behavior.number_windows {
                 format!("{TITLE} #{}", row.number)
             } else {
                 TITLE.to_owned()
@@ -345,7 +346,7 @@ impl<B: Backend> Engine<B> {
     pub(super) fn adjust_priorities(&mut self) {
         let is_open = |pid: u32| self.rows.iter().any(|row| row.pid() == Some(pid));
         self.lowered.retain(|pid| is_open(*pid));
-        if !self.config.behaviour.lower_background_priority {
+        if !self.config.behavior.lower_background_priority {
             self.restore_priorities();
             return;
         }
@@ -404,7 +405,7 @@ impl<B: Backend> Engine<B> {
                 || row.state == InstanceState::Stopping
                 || row.retry_at.is_some()
         });
-        if self.seen_client && self.config.behaviour.quit_with_roblox && !more_to_come {
+        if self.seen_client && self.config.behavior.quit_with_roblox && !more_to_come {
             self.seen_client = false;
             info!("The last client closed, so MultiRoblox quits as set in Settings");
             self.emit(UiEvent::QuitRequested);

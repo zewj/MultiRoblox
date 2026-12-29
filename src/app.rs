@@ -75,7 +75,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     }
     layer.push(toasts::view(s, room));
     let root = rune_kit::root(window, layer);
-    // Rune still fades colours under Reduce Motion. Here everything lands at once.
+    // Rune still fades colors under Reduce Motion. Here everything lands at once.
     if still { root.instant_changes() } else { root }
 }
 
@@ -289,6 +289,51 @@ pub mod tests {
                 assert!(wrong.is_empty(), "{name} at {size:?}: {wrong:#?}");
                 let issues = rt.a11y_audit();
                 assert!(issues.is_empty(), "{name} at {size:?}: {issues:#?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_without_spaces_breaks_instead_of_leaving_its_place() {
+        use crate::backend::Notice;
+        use crate::error::{BackendError, ErrorInfo};
+        use crate::logging::{LogLine, Severity};
+        use crate::state::Modal;
+
+        let mut error = BackendError::NoWindow { seconds: 60 }.info(None);
+        error.summary = format!("{}: {}", "MyAccount0".repeat(6), error.summary);
+        type Place = fn(&mut Ui, ErrorInfo);
+        let places: [(&str, Place); 4] = [
+            ("message", |s, error| {
+                s.toasts.push(Notice::Error(error), 0.0)
+            }),
+            ("dialog", |s, error| s.modal = Some(Modal::Error(error))),
+            ("page", |s, error| {
+                s.page = Page::Diagnostics;
+                s.audit.as_mut().expect("a scan").last_error = Some(error);
+            }),
+            ("drawer", |s, _| s.drawer = Drawer::Open),
+        ];
+        for size in [MIN_SIZE, WIDE] {
+            for (place, fill) in places {
+                let (rt, _end) = open(size, |s| {
+                    let mut all = scenes::SCENES.iter();
+                    let scene = all.find(|(name, _)| *name == "diagnostics_error_drawer");
+                    scene.expect("the scene exists").1(s);
+                    s.page = Page::Instances;
+                    s.drawer = Drawer::Closed;
+                    let line = LogLine {
+                        seq: 9_000,
+                        at: chrono::Local::now(),
+                        severity: Severity::Error,
+                        instance: None,
+                        text: error.summary.as_str().into(),
+                    };
+                    s.apply(crate::backend::UiEvent::Log(vec![line]), 0.0);
+                    fill(s, error.clone());
+                });
+                let wrong = misfits(&rt, size);
+                assert!(wrong.is_empty(), "{place} at {size:?}: {wrong:#?}");
             }
         }
     }
