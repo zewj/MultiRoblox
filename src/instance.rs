@@ -71,7 +71,8 @@ pub enum Step {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{step:?} can't follow {from:?}")]
 pub struct InvalidStep {
-    pub from: InstanceState,
+    /// The state's label. The whole state would make every `Result` here large.
+    pub from: &'static str,
     pub step: Step,
 }
 
@@ -92,7 +93,7 @@ impl InstanceState {
             (PreparingLock | Spawning, Step::Fail(error)) => Failed(error),
             (from, step) => {
                 return Err(InvalidStep {
-                    from: from.clone(),
+                    from: from.label(),
                     step,
                 });
             }
@@ -220,7 +221,7 @@ mod tests {
         ];
         for (from, step) in refused {
             let err = from.next(step.clone()).unwrap_err();
-            assert_eq!((err.from, err.step), (from, step));
+            assert_eq!((err.from, err.step), (from.label(), step));
         }
     }
 
