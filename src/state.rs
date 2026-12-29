@@ -61,6 +61,8 @@ pub enum Modal {
     Error(ErrorInfo),
     KillAll,
     ResetSettings,
+    Quit,
+    ReleaseLock,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -244,10 +246,7 @@ impl Ui {
                 "It is waiting for Windows to answer. Try again in a moment.",
                 "WORKER_BUSY",
             ),
-            SendError::Stopped => (
-                "Quit MultiRoblox and start it again. Your Roblox windows stay open.",
-                "WORKER_STOPPED",
-            ),
+            SendError::Stopped => ("Quit MultiRoblox and start it again.", "WORKER_STOPPED"),
         };
         let error = ErrorInfo {
             summary: error.to_string(),
@@ -459,6 +458,29 @@ impl Ui {
     }
 
     // The lock, the watcher and settings.
+
+    /// How many clients Roblox closes once we let go of the lock. Clients that wait for it tell
+    /// its new owner to close, until one is left.
+    pub fn clients_at_risk(&self) -> usize {
+        if !matches!(self.lock, LockStatus::Held { .. }) {
+            return 0;
+        }
+        let mut open: usize = 0;
+        for row in self.rows.all() {
+            let state = &row.view.state;
+            open += usize::from(state.can_stop() || *state == InstanceState::Stopping);
+        }
+        open.saturating_sub(1)
+    }
+
+    /// Asks first if that would close clients.
+    pub fn release_lock(&mut self, tx: &mut Tx) {
+        if self.clients_at_risk() > 0 {
+            self.modal = Some(Modal::ReleaseLock);
+        } else {
+            self.set_lock(false, tx);
+        }
+    }
 
     pub fn set_lock(&mut self, on: bool, tx: &mut Tx) {
         self.send(UiCommand::SetLock(on), tx);

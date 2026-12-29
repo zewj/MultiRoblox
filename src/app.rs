@@ -88,6 +88,8 @@ fn dialog(s: &Ui, modal: &Modal, room: Room, menus: &mut Vec<El>) -> El {
         Modal::Error(error) => error_inspector::view(s, error, room),
         Modal::KillAll => confirm::kill_all(s, room),
         Modal::ResetSettings => confirm::reset_settings(s, room),
+        Modal::Quit => confirm::quit(s, room),
+        Modal::ReleaseLock => confirm::release_lock(s, room),
     }
 }
 

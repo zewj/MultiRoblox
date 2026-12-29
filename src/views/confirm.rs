@@ -102,6 +102,44 @@ pub fn kill_all(s: &Ui, room: Room) -> El {
     ask(question, room, Ui::kill_all)
 }
 
+fn closed_by_roblox(s: &Ui) -> String {
+    match s.clients_at_risk() {
+        0 => "No client closes, because no more than one is open.".into(),
+        n => format!(
+            "Roblox then closes {n} of the {} open clients, because it only allows one without MultiRoblox.",
+            n + 1
+        ),
+    }
+}
+
+pub fn quit(s: &Ui, room: Room) -> El {
+    let question = Question {
+        key: "confirm-quit",
+        title: "Quit MultiRoblox?".into(),
+        facts: vec![
+            closed_by_roblox(s),
+            "To keep them all, leave MultiRoblox running until you are done.".into(),
+        ],
+        yes: "Quit MultiRoblox",
+        blocked: None,
+    };
+    ask(question, room, |_, tx| tx.quit())
+}
+
+pub fn release_lock(s: &Ui, room: Room) -> El {
+    let question = Question {
+        key: "confirm-release-lock",
+        title: "Release the lock?".into(),
+        facts: vec![
+            closed_by_roblox(s),
+            "You get the lock back when the last one is closed too.".into(),
+        ],
+        yes: "Release the lock",
+        blocked: None,
+    };
+    ask(question, room, |s, tx| s.set_lock(false, tx))
+}
+
 pub fn reset_settings(_s: &Ui, room: Room) -> El {
     let question = Question {
         key: "confirm-reset",
@@ -154,10 +192,26 @@ mod tests {
     }
 
     #[test]
+    fn the_lock_is_only_released_after_asking_while_several_clients_are_open() {
+        let (mut rt, end) = open(WIDE, |s| {
+            scenes::confirm_kill_all(s);
+            s.modal = None;
+        });
+        rt.update(|s, tx| s.release_lock(tx));
+        crate::app::tests::settle(&mut rt);
+        assert!(shows(&rt, "confirm-release-lock"));
+        assert_eq!(sent(&end), []);
+        click(&mut rt, "confirm-yes");
+        assert_eq!(sent(&end), [UiCommand::SetLock(false)]);
+    }
+
+    #[test]
     fn enter_answers_every_question_with_no() {
-        let questions: [fn() -> Modal; 3] = [
+        let questions: [fn() -> Modal; 5] = [
             || Modal::KillAll,
             || Modal::ResetSettings,
+            || Modal::Quit,
+            || Modal::ReleaseLock,
             || Modal::DeleteProfile(1),
         ];
         for question in questions {

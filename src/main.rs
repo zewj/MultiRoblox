@@ -38,7 +38,7 @@ use crate::platform::{Claim, WindowsBackend};
 use crate::queue::CancelFlag;
 use crate::state::{Modal, Page, Ui};
 use crate::tray::TrayCommand;
-use rune::{App, AppHandle, QuitReason};
+use rune::{App, AppHandle, CloseResponse, QuitReason};
 use std::panic;
 use std::process::ExitCode;
 use std::thread;
@@ -160,6 +160,13 @@ fn lifecycle(app: App<Ui>) -> App<Ui> {
     app.centered()
         .keep_running()
         .release_gpu_when_closed()
+        .on_close_request(|ui, _| {
+            if rune::quitting() || ui.stays_in_tray() || ui.clients_at_risk() == 0 {
+                return CloseResponse::Close;
+            }
+            ui.modal = Some(Modal::Quit);
+            CloseResponse::Defer
+        })
         .on_close(|ui, tx| {
             if rune::quitting() {
                 return;
@@ -198,7 +205,17 @@ fn obey(window: &AppHandle<Ui>, command: TrayCommand) {
             window.update(|ui, _| ui.modal = Some(Modal::KillAll));
             window.open();
         }
-        TrayCommand::Quit => window.update(|_, tx| tx.quit()),
+        TrayCommand::Quit => {
+            let shown = window.clone();
+            window.update(move |ui, tx| {
+                if ui.clients_at_risk() > 0 {
+                    ui.modal = Some(Modal::Quit);
+                    shown.open();
+                } else {
+                    tx.quit();
+                }
+            });
+        }
     }
 }
 

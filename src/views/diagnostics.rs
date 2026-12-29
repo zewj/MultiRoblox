@@ -277,12 +277,15 @@ fn lock(s: &Ui) -> El {
             .wrap()
     };
     let switch = |button: Button, on: bool| {
-        row().pt(t.space.sm).child(
-            button
-                .key("lock-switch")
-                .small()
-                .on_press(move |s, tx| s.set_lock(on, tx)),
-        )
+        row()
+            .pt(t.space.sm)
+            .child(button.key("lock-switch").small().on_press(move |s, tx| {
+                if on {
+                    s.set_lock(true, tx)
+                } else {
+                    s.release_lock(tx)
+                }
+            }))
     };
     let take = || {
         let button = Button::new("Take the lock").icon(&icons::LOCK);
@@ -489,6 +492,9 @@ mod tests {
         let (mut rt, end) = open(WIDE, held);
         assert!(!shows(&rt, "lock-problem"));
         click(&mut rt, "lock-switch");
+        // Several clients are open, so it asks first.
+        settle(&mut rt);
+        click(&mut rt, "confirm-yes");
         rt.update(|s, _| s.lock = LockStatus::Released);
         settle(&mut rt);
         click(&mut rt, "lock-switch");
