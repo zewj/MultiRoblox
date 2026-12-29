@@ -41,6 +41,7 @@ use crate::queue::CancelFlag;
 use crate::state::{Modal, Page, Ui};
 use crate::tray::TrayCommand;
 use rune::{App, AppHandle, QuitReason};
+use std::panic;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::thread;
@@ -59,6 +60,7 @@ fn main() -> ExitCode {
     let log = LogRing::default();
     // Only a second subscriber would be refused.
     let _ = tracing::subscriber::set_global_default(log.clone());
+    explain_crashes();
     let args = std::env::args_os().skip(1);
     match cli::parse(args.map(|arg| arg.to_string_lossy().into_owned())) {
         Start::Help => {
@@ -68,6 +70,29 @@ fn main() -> ExitCode {
         Start::Doctor => doctor(log),
         Start::App { hidden, page } => run(hidden, page, log),
     }
+}
+
+/// A crash ends the app at once and takes the log with it, so this leaves a note behind.
+fn explain_crashes() {
+    let usual = panic::take_hook();
+    panic::set_hook(Box::new(move |crash| {
+        usual(crash);
+        let note = format!("{NAME} {}\n{crash}\n", env!("CARGO_PKG_VERSION"));
+        let note = redact::line(&note);
+        let path = config::folder().join("crash.txt");
+        let text = match config::write_whole(&path, &note) {
+            Ok(()) => format!(
+                "MultiRoblox crashed. The details are saved as\n{}",
+                path.display()
+            ),
+            Err(_) => format!("MultiRoblox crashed.\n\n{note}"),
+        };
+        // From another thread, because a message box here would run the crashed window's code.
+        let message = thread::Builder::new().spawn(move || platform::show_message(NAME, &text));
+        if let Ok(message) = message {
+            let _ = message.join();
+        }
+    }));
 }
 
 fn run(hidden: bool, page: Page, log: LogRing) -> ExitCode {
