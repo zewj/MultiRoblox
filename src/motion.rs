@@ -1,13 +1,30 @@
 //! Every spring the interface moves on. Rune settles them all at once under Reduce Motion.
 
-use rune::{LoopSpec, Spring, SpringPair, Transition};
+use rune::{Cycle, Spring, SpringPair, Transition};
 
 /// Buttons, chips, toggles and row hover.
 pub const SPRING_SNAP: Spring = Spring::new(0.16, 0.0);
 /// The rail indicator, the drawer, dialogs, and rows that come, go or change places.
 pub const SPRING_LAYOUT: Spring = Spring::new(0.34, 0.0);
-/// The breathing of a dot whose client is about to change. Slow enough for 20 frames a second.
-pub const SPRING_PULSE: LoopSpec = LoopSpec::opacity(1.6, 0.0, 0.35, 1.0).fps(20.0);
+/// The breathing of a dot whose client is about to change, and of the watcher's switch.
+/// Runs for as long as the window is open, so it draws only 20 times a second.
+pub const SPRING_PULSE: Cycle = Cycle {
+    period: 1.6,
+    phase: 0.0,
+    stops: &[
+        (0.0, 1.0),
+        (0.125, 0.905),
+        (0.25, 0.675),
+        (0.375, 0.445),
+        (0.5, 0.35),
+        (0.625, 0.445),
+        (0.75, 0.675),
+        (0.875, 0.905),
+        (1.0, 1.0),
+    ],
+    still: 1.0,
+    fps: 20.0,
+};
 
 /// How far a pressed button gives way.
 pub const PRESS_SCALE: f32 = 0.975;

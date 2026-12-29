@@ -13,11 +13,7 @@ pub fn dot(tone: Tone, pulse: bool) -> El {
         .fill(tone.hue())
         .motion(SPRING_SNAP)
         .a11y_hidden();
-    if pulse {
-        dot.looping(SPRING_PULSE)
-    } else {
-        dot
-    }
+    if pulse { dot.cycle(SPRING_PULSE) } else { dot }
 }
 
 /// An empty pill.

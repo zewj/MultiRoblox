@@ -111,7 +111,9 @@ fn watcher(s: &Ui) -> El {
         .absolute(0.0, 0.0)
         .size(20.0, 12.0)
         .radius(theme().radius.round)
-        .fill(tone.edge());
+        .fill(tone.edge())
+        // Its parent hides it already, but this lets Rune draw a breath at less than half the cost.
+        .a11y_hidden();
     let knob = badge::dot(tone, false).absolute(if on { 10.5 } else { 2.5 }, 2.5);
     let toggle = el()
         .size(20.0, 12.0)
@@ -119,11 +121,7 @@ fn watcher(s: &Ui) -> El {
         .border(1.0, tone.edge())
         .motion(SPRING_SNAP)
         .a11y_hidden()
-        .child(if on {
-            track.looping(SPRING_PULSE)
-        } else {
-            track
-        })
+        .child(if on { track.cycle(SPRING_PULSE) } else { track })
         .child(knob);
     pressable(badge::frame(tone), tone)
         .child(toggle)

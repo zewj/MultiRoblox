@@ -327,11 +327,29 @@ pub mod tests {
         );
     }
 
+    /// Rune draws on every refresh of the screen for a loop that has no rate of its own.
+    #[test]
+    fn at_rest_nothing_draws_on_every_refresh() {
+        let is_busy = |fill: fn(&mut Ui)| {
+            let (mut rt, _end) = open(WIDE, fill);
+            // A lock that has just changed glows a little longer.
+            settle(&mut rt);
+            rt.frame(0.1)
+        };
+        let all = scenes::SCENES.iter();
+        let busy: Vec<_> = all
+            .filter(|(_, fill)| is_busy(*fill))
+            .map(|(name, _)| name)
+            .collect();
+        assert!(busy.is_empty(), "{busy:?}");
+    }
+
     #[test]
     fn reduced_motion_lands_everything_at_once() {
         for still in [false, true] {
             let (mut rt, _end) = open(WIDE, |s| s.config.interface.reduce_motion = still);
-            assert_eq!(rt.frame(0.1), !still, "the watcher's switch breathes");
+            let breathes = rt.next_wake().is_some();
+            assert_eq!(breathes, !still, "the watcher's switch");
             rt.click("rail-settings");
             rt.click("rail-fold");
             rt.frame(1.0 / 60.0);
