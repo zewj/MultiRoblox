@@ -323,7 +323,7 @@ fn lock(s: &Ui) -> El {
             take(),
         ],
         LockStatus::Blocked(error) | LockStatus::Failed(error) => {
-            let words = "Roblox keeps to one window until MultiRoblox gets the lock. MultiRoblox tries again with every scan.";
+            let words = "MultiRoblox doesn't hold the lock. It tries again with every scan.";
             // The banner above has the same button.
             let offered = error.recovery == Some(Recovery::TakeLock);
             let button = (!offered).then(take);

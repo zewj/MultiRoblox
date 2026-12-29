@@ -71,6 +71,18 @@ isn't in this table.
 
 Clients that were already open are adopted: they start out as `Running`, and are never started twice.
 
+## The Roblox lock
+
+Every Roblox client waits for the mutex `ROBLOX_singletonMutex` and keeps setting the event
+`ROBLOX_singletonEvent`. The client that owns the mutex closes itself when it sees that, which is why
+Roblox normally keeps to one window. MultiRoblox takes the mutex first, so no client ever owns it.
+
+- When MultiRoblox lets go of the lock, one client gets it and Roblox closes the others. Quitting and
+  releasing the lock ask first if that would happen.
+- When a client got the lock before MultiRoblox did, another launch would close that client. The launch
+  fails instead and says why. `owner` in `src/platform/lock.rs` asks Windows whose lock it is.
+- When another program has the lock, launches go ahead.
+
 ## Where things are
 
 | | |

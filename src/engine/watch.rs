@@ -257,13 +257,12 @@ impl<B: Backend> Engine<B> {
         if matches!(self.lock, LockStatus::Held { .. }) {
             return;
         }
-        let client_open = self.client_open();
         let recovery = Some(Recovery::TakeLock);
         let status = match self.backend.acquire_lock() {
             Ok(()) => LockStatus::Held {
                 since: Local::now(),
             },
-            Err(BackendError::LockHeldElsewhere) if client_open => {
+            Err(BackendError::LockHeldElsewhere) if self.client_has_lock() => {
                 LockStatus::Blocked(BackendError::LockHeldByRoblox.info(recovery))
             }
             Err(
@@ -309,6 +308,14 @@ impl<B: Backend> Engine<B> {
             } else {
                 info!("Released the Roblox lock. The next launch takes it back.");
             }
+        }
+    }
+
+    /// Whether an open client has the lock. It would close itself for the next one that starts.
+    pub(super) fn client_has_lock(&self) -> bool {
+        match self.backend.lock_owner() {
+            Some(owner) => self.rows.iter().any(|row| row.pid() == Some(owner)),
+            None => self.client_open(),
         }
     }
 

@@ -1,16 +1,36 @@
-//! The objects Roblox uses to allow one client at a time. While we own them, every launch opens
-//! its own window.
+//! The objects Roblox uses to allow one client at a time. Every client waits for the mutex and
+//! keeps setting the event, and the one that owns the mutex closes itself when it sees that.
+//! While we own the mutex, no client does, so every launch opens its own window.
 
 use super::ffi::{new_mutex, own, wide};
 use crate::error::{Action, BackendError};
+use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
-use std::ptr::null;
+use std::ptr::{null, null_mut};
 use tracing::warn;
-use windows_sys::Win32::System::Threading::{CreateEventW, ReleaseMutex};
+use windows_sys::Win32::Foundation::HANDLE;
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, MUTEX_MODIFY_STATE, OpenMutexW, ReleaseMutex,
+};
 
 const MUTEX: &str = "ROBLOX_singletonMutex";
 const EVENT: &str = "ROBLOX_singletonEvent";
+
+/// Asks `NtQueryMutant` for the process and the thread that own a mutex.
+const OWNER: i32 = 1;
+
+// windows-sys leaves it out.
+#[link(name = "ntdll", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn NtQueryMutant(
+        mutex: HANDLE,
+        class: i32,
+        into: *mut c_void,
+        size: u32,
+        written: *mut u32,
+    ) -> i32;
+}
 
 #[derive(Debug)]
 pub struct LockGuard {
@@ -53,6 +73,30 @@ fn acquire_named(mutex: &str, event: &str) -> Result<LockGuard, BackendError> {
     })
 }
 
+/// The process that owns the lock, if there is one and Windows tells.
+pub fn owner() -> Option<u32> {
+    owner_of(MUTEX)
+}
+
+fn owner_of(mutex: &str) -> Option<u32> {
+    let name = wide(mutex);
+    // SAFETY: the name is NUL-terminated and outlives the call, and the handle is new.
+    let mutex = unsafe { own(OpenMutexW(MUTEX_MODIFY_STATE, 0, name.as_ptr())) }.ok()?;
+    let mut owner = [0_usize; 2];
+    // SAFETY: the handle is open, and the buffer is as large as we say.
+    let status = unsafe {
+        NtQueryMutant(
+            mutex.as_raw_handle(),
+            OWNER,
+            owner.as_mut_ptr().cast(),
+            size_of_val(&owner) as u32,
+            null_mut(),
+        )
+    };
+    let [process, _thread] = owner;
+    (status == 0 && process != 0).then_some(process as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,7 +117,9 @@ mod tests {
             format!("MultiRoblox-test-e{id}"),
         );
 
+        assert_eq!(owner_of(&mutex), None);
         let guard = acquire_named(&mutex, &event).expect("the name is free");
+        assert_eq!(owner_of(&mutex), Some(id));
         assert!(event_exists(&event));
         assert_eq!(
             acquire_named(&mutex, &event).err(),

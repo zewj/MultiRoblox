@@ -39,6 +39,8 @@ pub const SCENES: &[Scene] = &[
     ("inspector", inspector),
     ("error_inspector", error_inspector),
     ("confirm_kill_all", confirm_kill_all),
+    ("confirm_quit", confirm_quit),
+    ("confirm_release_lock", confirm_release_lock),
     ("toasts", toasts),
     ("confirm_reset", confirm_reset),
     ("confirm_delete_profile", confirm_delete_profile),
@@ -174,10 +176,9 @@ impl Stage {
             .expect("a client that is on the list")
     }
 
-    /// Another program takes the lock from us.
+    /// An open client takes the lock as soon as we let go of it.
     fn lose_lock(&mut self) {
         self.send(UiCommand::SetLock(false));
-        self.mock().lock_elsewhere();
     }
 
     /// What someone sees who has closed all toasts so far.
@@ -447,6 +448,17 @@ fn error_inspector(s: &mut Ui) {
 pub fn confirm_kill_all(s: &mut Ui) {
     instances_populated(s);
     s.modal = Some(Modal::KillAll);
+}
+
+fn confirm_quit(s: &mut Ui) {
+    instances_populated(s);
+    s.modal = Some(Modal::Quit);
+}
+
+fn confirm_release_lock(s: &mut Ui) {
+    instances_populated(s);
+    s.page = Page::Diagnostics;
+    s.modal = Some(Modal::ReleaseLock);
 }
 
 /// One of each kind: a client that failed, a batch that is short of one, and a saved report.

@@ -110,6 +110,9 @@ fn window_of(pid: u32) -> isize {
     pid as isize * 16
 }
 
+/// The process id of a program that isn't Roblox.
+const FOREIGN: u32 = 4;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Lock {
     Free,
@@ -194,6 +197,11 @@ impl MockBackend {
 
     pub fn lock_elsewhere(&mut self) {
         self.lock = Lock::Foreign;
+    }
+
+    /// As if the open clients had been there before us.
+    pub fn lock_with_client(&mut self) {
+        self.lock = Lock::Client;
     }
 
     pub fn lock_failing(&mut self, code: u32) {
@@ -326,6 +334,14 @@ impl Backend for MockBackend {
                 true => Lock::Free,
                 false => Lock::Client,
             };
+        }
+    }
+
+    fn lock_owner(&self) -> Option<u32> {
+        match self.lock {
+            Lock::Client => self.clients.first().map(|client| client.pid),
+            Lock::Foreign => Some(FOREIGN),
+            Lock::Free | Lock::Ours | Lock::Failing(_) => None,
         }
     }
 

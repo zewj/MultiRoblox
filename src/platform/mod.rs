@@ -102,6 +102,10 @@ impl Backend for WindowsBackend {
         self.lock = None;
     }
 
+    fn lock_owner(&self) -> Option<u32> {
+        lock::owner()
+    }
+
     fn scan(&mut self, _now: Duration) -> Result<Vec<ProcessInfo>, BackendError> {
         self.processes.scan()
     }

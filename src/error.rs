@@ -114,7 +114,7 @@ impl BackendError {
                 _ => "The drive or folder didn't accept the request. The code says why.",
             },
             BackendError::LockHeldByRoblox => {
-                "Roblox was open while MultiRoblox didn't have the lock. Close every Roblox window and MultiRoblox takes the lock by itself."
+                "Roblox was open while MultiRoblox didn't have the lock, and that window closes itself when another one starts. Close every Roblox window, and MultiRoblox takes the lock by itself."
             }
             BackendError::LockHeldElsewhere => {
                 "This is probably a second multi-instance tool. Close it and MultiRoblox takes the lock by itself."

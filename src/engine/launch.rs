@@ -186,22 +186,22 @@ impl<B: Backend> Engine<B> {
                 });
                 return;
             }
-            LockStatus::Failed(info) => {
+            LockStatus::Blocked(_) if !self.client_has_lock() => {
+                if let Some(row) = find(&mut self.rows, id) {
+                    warn!(
+                        instance = id,
+                        "Launching {} while another program has the lock. When that program closes, Roblox closes every window but one.",
+                        row.label
+                    );
+                }
+            }
+            LockStatus::Blocked(info) | LockStatus::Failed(info) => {
                 let info = ErrorInfo {
                     recovery: Some(Recovery::Relaunch(id)),
                     ..info.clone()
                 };
                 self.launch_failed(id, info, false);
                 return;
-            }
-            LockStatus::Blocked(_) => {
-                if let Some(row) = find(&mut self.rows, id) {
-                    warn!(
-                        instance = id,
-                        "Launching {} without the lock, so Roblox may only focus a window that is already open",
-                        row.label
-                    );
-                }
             }
             LockStatus::Held { .. } | LockStatus::Released => {}
         }

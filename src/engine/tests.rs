@@ -423,18 +423,46 @@ fn a_launch_uses_its_own_player_before_the_chosen_one() {
 // The lock
 
 #[test]
-fn a_launch_waits_for_the_lock_and_then_goes_ahead_without_it() {
+fn a_launch_waits_for_the_lock_and_then_goes_ahead_next_to_another_program() {
     let mut mock = MockBackend::new();
     mock.lock_elsewhere();
+    mock.open_client(secs(60));
     let mut rig = Rig::new(mock);
     rig.launch(1);
     rig.run(ms(1_999));
-    assert_eq!(rig.states(), ["Preparing lock"]);
+    assert_eq!(rig.states(), ["Running", "Preparing lock"]);
     rig.run(ms(1));
-    assert_eq!(rig.states(), ["Starting"]);
-    assert_eq!(rig.logged("Launching Roblox #1 without the lock"), 1);
+    assert_eq!(rig.states(), ["Running", "Starting"]);
+    assert_eq!(
+        rig.logged("Launching Roblox #2 while another program has the lock"),
+        1
+    );
     // It was tried nine times, and nothing changed.
     assert_eq!(rig.logged("Another program owns the Roblox lock"), 1);
+}
+
+#[test]
+fn a_launch_never_closes_the_open_client_that_has_the_lock() {
+    let mut mock = MockBackend::new();
+    let pid = mock.open_client(secs(60));
+    mock.lock_with_client();
+    let mut rig = Rig::new(mock);
+    rig.launch(1);
+    rig.run(secs(3));
+    assert_eq!(rig.launched(), Vec::<String>::new());
+    assert_eq!(rig.states(), ["Running", "Failed"]);
+    let errors = rig.errors();
+    assert_eq!(
+        errors[0].summary,
+        "Roblox #2: A running Roblox client owns the lock"
+    );
+    assert_eq!(errors[0].recovery, Some(Recovery::Relaunch(2)));
+
+    rig.mock().exit(pid, 0);
+    rig.run(secs(2));
+    rig.send(UiCommand::Restart(vec![2]));
+    rig.run(secs(10));
+    assert_eq!(rig.state(2), InstanceState::Running);
 }
 
 #[test]
@@ -486,13 +514,12 @@ fn a_released_lock_goes_to_an_open_client() {
 #[test]
 fn the_lock_is_taken_as_soon_as_its_owner_closes() {
     let mut mock = MockBackend::new();
-    mock.lock_elsewhere();
+    mock.lock_with_client();
     let pid = mock.open_client(secs(60));
     let mut rig = Rig::new(mock);
     let blocked = BackendError::LockHeldByRoblox.info(Some(Recovery::TakeLock));
     assert_eq!(rig.engine.snapshot().lock, LockStatus::Blocked(blocked));
     rig.mock().exit(pid, 0);
-    rig.mock().free_lock();
     rig.run(secs(1));
     assert!(matches!(
         rig.engine.snapshot().lock,

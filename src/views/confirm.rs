@@ -132,7 +132,7 @@ pub fn release_lock(s: &Ui, room: Room) -> El {
         title: "Release the lock?".into(),
         facts: vec![
             closed_by_roblox(s),
-            "You get the lock back when the last one is closed too.".into(),
+            "You can take the lock back once every client is closed.".into(),
         ],
         yes: "Release the lock",
         blocked: None,

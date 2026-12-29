@@ -100,6 +100,8 @@ pub trait Backend: 'static {
     /// Fails with `LockHeldElsewhere` when the lock exists already, whoever made it.
     fn acquire_lock(&mut self) -> Result<(), BackendError>;
     fn release_lock(&mut self);
+    /// The process that has the lock, if Windows tells.
+    fn lock_owner(&self) -> Option<u32>;
 
     /// `now` is the engine's clock, which a simulated backend lives by.
     fn scan(&mut self, now: Duration) -> Result<Vec<ProcessInfo>, BackendError>;
