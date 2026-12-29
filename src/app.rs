@@ -14,14 +14,14 @@ pub const NAME: &str = "MultiRoblox";
 const SIZE: (f32, f32) = (1180.0, 760.0);
 pub const MIN_SIZE: (f32, f32) = (800.0, 560.0);
 
-pub fn spec(init: fn() -> Ui) -> AppSpec<Ui> {
+pub fn spec() -> AppSpec<Ui> {
     AppSpec {
         min_size: Some(MIN_SIZE),
         fonts: FONTS,
         families: FONT_FAMILIES,
         poll: Some(Ui::poll),
         on_key: Some(on_key),
-        ..AppSpec::new(NAME, SIZE, init, view)
+        ..AppSpec::without_init(NAME, SIZE, view)
     }
 }
 
@@ -137,7 +137,7 @@ pub mod tests {
         let (link, end) = channel();
         let mut state = Ui::new(link, crate::config::Config::default());
         setup(&mut state);
-        let mut rt = spec(scenes::blank)
+        let mut rt = spec()
             .with_state(state)
             .headless_runtime(size, Env::new(true, 1.0));
         settle(&mut rt);

@@ -16,8 +16,8 @@ use crate::views::inspector::Inspection;
 use crate::views::launch::LaunchForm;
 use crate::views::profile_editor::ProfileForm;
 use crate::views::queue::RulesForm;
-use crate::worker::{Link, SendError};
-use rune::{FileDialogError, FileDialogOptions, Tx};
+use crate::worker::{Finished, Link, SendError};
+use rune::{FileDialogError, FileDialogOptions, Tray, Tx, WindowHandle};
 use std::collections::HashSet;
 use std::mem::discriminant;
 use std::time::Duration;
@@ -74,6 +74,13 @@ pub enum Drawer {
 
 pub struct Ui {
     link: Link,
+    /// Tells when the worker has tidied up after `shut_down`.
+    pub worker: Option<Finished>,
+    /// Its icon stays for as long as this does.
+    pub tray: Option<Tray>,
+    /// Why there is no tray icon, so closing the window has to quit.
+    pub tray_error: Option<String>,
+    window: Option<WindowHandle>,
     pub config: Config,
     pub page: Page,
     /// `None` until the worker has reported in.
@@ -112,6 +119,10 @@ impl Ui {
     pub fn new(link: Link, config: Config) -> Self {
         Self {
             link,
+            worker: None,
+            tray: None,
+            tray_error: None,
+            window: None,
             rules: RulesForm::from(&config.rules),
             config,
             page: Page::default(),
@@ -224,6 +235,27 @@ impl Ui {
         }
     }
 
+    // The window and the end of the program.
+
+    /// Windows made a new window, which doesn't know the settings yet.
+    pub fn attach(&mut self, window: WindowHandle) {
+        window.set_always_on_top(self.config.interface.always_on_top);
+        self.window = Some(window);
+    }
+
+    /// Closing the window only hides it.
+    pub fn stays_in_tray(&self) -> bool {
+        self.config.behaviour.close_to_tray && self.tray_error.is_none()
+    }
+
+    /// Ends the worker and returns what to wait for.
+    pub fn shut_down(&mut self) -> Option<Finished> {
+        self.tray = None;
+        // A worker that is gone or stuck can't be told. The caller only waits so long.
+        let _ = self.link.send(UiCommand::Shutdown);
+        self.worker.take()
+    }
+
     // What the system can do.
 
     pub fn elevated(&self) -> Option<bool> {
@@ -261,6 +293,17 @@ impl Ui {
 
     pub fn launch(&mut self, order: LaunchOrder, tx: &mut Tx) {
         self.send(UiCommand::Launch(order), tx);
+    }
+
+    /// One client at the Roblox home page.
+    pub fn launch_one(&mut self, tx: &mut Tx) {
+        let order = LaunchOrder {
+            plans: vec![LaunchPlan::default()],
+            stagger: None,
+            tile: false,
+            hold: false,
+        };
+        self.launch(order, tx);
     }
 
     /// Starts saved profiles, or with `hold` leaves them in the queue until it is started.
@@ -396,7 +439,13 @@ impl Ui {
 
     /// Changes the settings and passes them on. The worker saves them.
     pub fn change(&mut self, edit: impl FnOnce(&mut Config), tx: &mut Tx) {
+        let on_top = self.config.interface.always_on_top;
         edit(&mut self.config);
+        if let Some(window) = &self.window
+            && self.config.interface.always_on_top != on_top
+        {
+            window.set_always_on_top(!on_top);
+        }
         self.send(UiCommand::Configure(Box::new(self.config.clone())), tx);
     }
 

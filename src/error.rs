@@ -76,6 +76,7 @@ pub enum BackendError {
 
 pub const ERROR_FILE_NOT_FOUND: u32 = 2;
 pub const ERROR_ACCESS_DENIED: u32 = 5;
+pub const ERROR_NO_ASSOCIATION: u32 = 1155;
 
 impl BackendError {
     pub fn file(action: Action, error: &io::Error) -> Self {
@@ -95,7 +96,7 @@ impl BackendError {
                 (ERROR_ACCESS_DENIED, _) => {
                     "Windows denied access. The client was probably started as administrator, so MultiRoblox needs to run as administrator too."
                 }
-                (ERROR_FILE_NOT_FOUND, _) => {
+                (ERROR_FILE_NOT_FOUND | ERROR_NO_ASSOCIATION, Action::OpenLink) => {
                     "Windows has no program registered for it. Reinstalling Roblox usually fixes this."
                 }
                 _ => "Windows reported an error. The code below says which one.",

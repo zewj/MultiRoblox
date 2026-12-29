@@ -1,5 +1,6 @@
 //! Named states for `--scene`, headless pictures and tests.
 
+use crate::app;
 use crate::backend::{
     Audit, Features, InstanceView, LockStatus, Notice, PlayerStatus, Retry, Snapshot, SystemInfo,
     UiEvent,
@@ -12,6 +13,7 @@ use crate::state::{Drawer, Modal, Page, Ui};
 use crate::views::profile_editor::ProfileForm;
 use crate::worker::channel;
 use chrono::{Local, TimeDelta};
+use rune::{App, AppSpec};
 use std::time::Duration;
 
 pub type Scene = (&'static str, fn(&mut Ui));
@@ -35,8 +37,18 @@ pub const SCENES: &[Scene] = &[
     ("toasts", toasts),
 ];
 
+/// Does what `--snap`, `--tree` and Rune's other headless options ask for.
+pub fn render() {
+    let spec = AppSpec {
+        init: blank,
+        scenes: SCENES,
+        ..app::spec()
+    };
+    App::new(spec).run();
+}
+
 /// A window whose commands go nowhere.
-pub fn blank() -> Ui {
+fn blank() -> Ui {
     let (link, end) = channel();
     // Dropping this end would turn every press into an error about a stopped worker.
     std::mem::forget(end);
