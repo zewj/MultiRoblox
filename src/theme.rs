@@ -26,6 +26,13 @@ const MUTEX: u32 = 0x38BDF8;
 const ACCENT: u32 = 0x4F7CFF;
 const ACCENT_LIGHT: u32 = 0x6690FF;
 
+/// The windows in the app's mark: title bar, then the top and bottom of the page under it.
+pub const MARK: [[u32; 3]; 3] = [
+    [0x553FB9, 0x6A55FF, 0x7857FF],
+    [0x6C47B9, 0x855EFF, 0x9763FF],
+    [0xB95B53, 0xFF727B, 0xFF9260],
+];
+
 /// What a colour says. It never says it alone: words or an icon go with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -280,17 +287,18 @@ fn kit(tokens: &Colors, radius: &Radii) -> Kit {
         mark: tokens.on_accent,
         ..CheckboxColors::kit(&kit)
     });
-    // Its outer edge lies where the resting one does, so a field doesn't shrink when it gets focus.
     kit.metrics.field = Some(FieldMetrics {
         focus_width: 2.0,
-        focus_offset: -1.0,
+        focus_offset: -2.0,
         ..FieldMetrics::kit(&kit)
     });
 
     kit.ring = Some(|c| c.border_strong);
+    // Inside the edge, like every other border here. Outside it, fields stick out of their column.
     let outline = vec![Shadow {
         spread: 1.0,
         color: tokens.border_control,
+        inset: true,
         ..Shadow::default()
     }];
     kit.elevation.button_neutral = outline.clone();

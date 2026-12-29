@@ -193,7 +193,7 @@ pub fn page(key: &'static str, header: El, cards: Vec<El>) -> El {
         key,
         col()
             .w_full()
-            .max_w(960.0)
+            .max_w(1040.0)
             .padding(t.space.lg)
             .gap(t.space.lg)
             .child(header)

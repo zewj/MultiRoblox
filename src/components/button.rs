@@ -2,14 +2,16 @@
 
 use crate::motion::{PRESS_SCALE, SPRING_SNAP};
 use crate::state::Ui;
-use crate::theme::theme;
+use crate::theme::{Tone, theme};
 use rune::{Color, El, Icon, LoopSpec, Tx, icon, row, text};
+use rune_kit::over;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Look {
     Primary,
     Neutral,
     Quiet,
+    Risky,
     Danger,
 }
 
@@ -71,6 +73,12 @@ impl Button {
     /// No fill or edge until it is hovered.
     pub fn quiet(mut self) -> Self {
         self.look = Look::Quiet;
+        self
+    }
+
+    /// A dangerous action that asks first. Solid red is for the button that confirms it.
+    pub fn risky(mut self) -> Self {
+        self.look = Look::Risky;
         self
     }
 
@@ -141,6 +149,13 @@ impl Button {
                 c.text_secondary,
                 clear,
             ),
+            Look::Risky => (
+                c.bg_elevated,
+                over(Tone::Failed.pill(), c.bg_elevated),
+                over(Tone::Failed.pill(), c.bg_surface),
+                Tone::Failed.text(),
+                c.border_control,
+            ),
             Look::Danger => (
                 c.danger,
                 c.danger_hover,
@@ -193,7 +208,9 @@ impl Button {
 
         // Someone who can't press it still needs to learn why, so the reason beats other help.
         let help = match (&self.blocked, self.help, self.icon_only) {
-            (Some(why), ..) => Some(why.clone()),
+            // An icon alone doesn't say what it is that can't be done.
+            (Some(why), _, true) => Some(format!("{}. {why}", self.label)),
+            (Some(why), _, false) => Some(why.clone()),
             (None, Some(help), _) => Some(help),
             (None, None, true) => Some(self.label),
             (None, None, false) => None,

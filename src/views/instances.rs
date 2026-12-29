@@ -12,7 +12,7 @@ use rune::{Cx, El, col, row};
 /// The page's width from which the toolbar fits on one line.
 const ONE_LINE: f32 = 950.0;
 /// The other controls in the toolbar are this tall.
-const CONTROL: f32 = 30.0;
+const CONTROL: f32 = 28.0;
 
 pub fn view(s: &Ui, cx: &mut Cx<Ui>, room: Room, layer: &mut Vec<El>) -> El {
     let t = theme();

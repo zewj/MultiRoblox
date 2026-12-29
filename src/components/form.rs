@@ -237,7 +237,7 @@ pub fn choices(
             hover_fill: t.c.bg_elevated,
             active_ink: t.c.text_primary,
             inactive_ink: t.c.text_secondary,
-            flat: false,
+            flat: true,
         });
     for (i, choice) in choices.iter().enumerate() {
         if let Some(icon) = choice.icon {

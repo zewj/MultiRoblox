@@ -20,7 +20,8 @@ pub fn dot(tone: Tone, pulse: bool) -> El {
     }
 }
 
-fn frame(tone: Tone) -> El {
+/// An empty pill.
+pub fn frame(tone: Tone) -> El {
     let t = theme();
     row()
         .h(22.0)

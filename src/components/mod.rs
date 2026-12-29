@@ -1,6 +1,7 @@
 //! Parts that more than one page uses.
 
 pub mod badge;
+pub mod brand;
 pub mod button;
 pub mod form;
 pub mod icons;

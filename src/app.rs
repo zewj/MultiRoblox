@@ -34,7 +34,10 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     cx.press_on_return();
     cx.press_cursor(Cursor::Pointer);
     cx.disabled_cursor(Cursor::NotAllowed);
-    let tooltip = TooltipStyle::from_kit(&t.kit, TooltipAppearance::Large);
+    let tooltip = TooltipStyle::from_kit(&t.kit, TooltipAppearance::Large)
+        .font(t.ty.small)
+        .padding(10.0, 7.0)
+        .max_width(280.0);
     cx.help_look(tooltip.help_look());
 
     let room = Room::new(cx.window_size(), s.config.interface.rail_collapsed);
@@ -46,6 +49,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         Page::Diagnostics => diagnostics::view(s, cx, room, &mut layer),
         Page::Settings => settings::view(s, cx, room, &mut layer),
     };
+    let page = page.role("main").label(s.page.label());
     let window = col()
         .w_full()
         .h_full()
@@ -85,10 +89,10 @@ fn dialog(s: &Ui, modal: &Modal, room: Room, menus: &mut Vec<El>) -> El {
     }
 }
 
-/// Runs after the focused control had its chance at the key.
+/// Runs after the focused control had its chance at the key. Text fields leave the shortcuts to it.
 pub fn on_key(s: &mut Ui, event: &KeyEvent, tx: &mut Tx) -> bool {
     // AltGr arrives as Ctrl and Alt together.
-    if event.mods.alt {
+    if event.mods.alt || tx.key_repeat() {
         return false;
     }
     match event.key {
@@ -104,7 +108,9 @@ pub fn on_key(s: &mut Ui, event: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Function(5) => {
-            s.refresh(tx);
+            if !s.refreshing {
+                s.refresh(tx);
+            }
             true
         }
         _ => false,
@@ -129,25 +135,36 @@ pub mod tests {
     use crate::backend::UiCommand;
     use crate::scenes;
     use crate::worker::{WorkerEnd, channel};
-    use rune::{Env, Mods, Runtime};
+    use rune::{ElementInfo, Env, Mods, Runtime};
 
     pub const WIDE: (f32, f32) = SIZE;
 
     /// A headless window showing a scene, and the worker's end of its channel.
     pub fn open(size: (f32, f32), setup: impl FnOnce(&mut Ui)) -> (Runtime<Ui>, WorkerEnd) {
+        open_as(view, size, setup)
+    }
+
+    /// The same with something added to the window.
+    fn open_as(
+        view: fn(&Ui, &mut Cx<Ui>) -> El,
+        size: (f32, f32),
+        setup: impl FnOnce(&mut Ui),
+    ) -> (Runtime<Ui>, WorkerEnd) {
         let (link, end) = channel();
         let mut state = Ui::new(link, crate::config::Config::default());
         setup(&mut state);
-        let mut rt = spec()
+        let spec = AppSpec { view, ..spec() };
+        let mut rt = spec
             .with_state(state)
             .headless_runtime(size, Env::new(true, 1.0));
         settle(&mut rt);
         (rt, end)
     }
 
+    /// Lets a second pass. Springs are exact at any step, so few and long frames do.
     pub fn settle(rt: &mut Runtime<Ui>) {
-        for _ in 0..60 {
-            rt.frame(1.0 / 60.0);
+        for _ in 0..10 {
+            rt.frame(0.1);
         }
     }
 
@@ -190,27 +207,131 @@ pub mod tests {
             .rect
     }
 
+    /// The key of the control that has the keyboard.
+    pub fn focused(rt: &Runtime<Ui>) -> String {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.focused)
+            .and_then(|e| e.key)
+            .unwrap_or_default()
+    }
+
+    fn ancestors(all: &[ElementInfo], at: usize) -> impl Iterator<Item = &ElementInfo> {
+        std::iter::successors(all[at].parent, |&up| all[up].parent).map(|up| &all[up])
+    }
+
+    /// Something sticks out of the window, or is cut off where no scrolling can reach it.
+    fn misfits(all: &[ElementInfo], (width, height): (f32, f32)) -> Vec<String> {
+        let mut found = Vec::new();
+        for (at, e) in all.iter().enumerate() {
+            let ([_, _, w, h], [x, y, seen_w, seen_h]) = (e.rect, e.visible);
+            if e.exiting || seen_w <= 0.0 || seen_h <= 0.0 {
+                continue;
+            }
+            if x.min(y) < -0.5 || x + seen_w > width + 0.5 || y + seen_h > height + 0.5 {
+                found.push(format!("{} leaves the window: {:?}", e.path, e.rect));
+            }
+            let cut = [w - seen_w > 0.5, h - seen_h > 0.5];
+            let reachable = |axis: usize| ancestors(all, at).any(|up| up.scroll_axes[axis]);
+            if (e.text.is_some() || e.focusable) && (0..2).any(|axis| cut[axis] && !reachable(axis))
+            {
+                found.push(format!(
+                    "{} is cut off: {:?} of {:?}",
+                    e.path, e.visible, e.rect
+                ));
+            }
+        }
+        found
+    }
+
+    /// Children of one parent that lie over each other.
+    pub fn overlaps(all: &[ElementInfo], parent: &str) -> Vec<String> {
+        let row: Vec<&ElementInfo> = all
+            .iter()
+            .filter(|e| !e.exiting)
+            .filter(|e| {
+                e.parent
+                    .is_some_and(|up| all[up].key.as_deref() == Some(parent))
+            })
+            .collect();
+        row.windows(2)
+            .filter(|pair| pair[0].rect[0] + pair[0].rect[2] > pair[1].rect[0] + 0.5)
+            .map(|pair| format!("{} lies over {}", pair[0].path, pair[1].path))
+            .collect()
+    }
+
     #[test]
     fn every_scene_fits_its_window_and_is_accessible() {
-        for size in [MIN_SIZE, (1000.0, 640.0), WIDE] {
+        for (size, folded) in [
+            (MIN_SIZE, false),
+            ((1000.0, 640.0), false),
+            (WIDE, false),
+            (WIDE, true),
+            ((1600.0, 900.0), false),
+        ] {
             for (name, fill) in scenes::SCENES {
-                let (rt, _end) = open(size, fill);
-                for e in rt.elements() {
-                    let [_, _, seen, _] = e.visible;
-                    if seen <= 0.0 || e.exiting {
-                        continue;
-                    }
-                    let [x, _, w, _] = e.rect;
-                    assert!(
-                        x >= -0.5 && x + w <= size.0 + 0.5,
-                        "{name} at {size:?}: {} spans {x} to {}",
-                        e.path,
-                        x + w
-                    );
+                let (rt, _end) = open(size, |s| {
+                    fill(s);
+                    s.config.interface.rail_collapsed = folded;
+                });
+                let all = rt.elements();
+                let mut wrong = misfits(&all, size);
+                for part in ["top-bar", "top-status", "top-actions"] {
+                    wrong.extend(overlaps(&all, part));
                 }
+                assert!(wrong.is_empty(), "{name} at {size:?}: {wrong:#?}");
                 let issues = rt.a11y_audit();
                 assert!(issues.is_empty(), "{name} at {size:?}: {issues:#?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_page_taller_than_the_window_is_noticed() {
+        fn tall(s: &Ui, cx: &mut Cx<Ui>) -> El {
+            let line = rune::text("Below the window").absolute(300.0, 900.0);
+            col().w_full().h_full().child(view(s, cx)).child(line)
+        }
+        let (rt, _end) = open_as(tall, WIDE, |_| ());
+        assert!(!misfits(&rt.elements(), WIDE).is_empty());
+    }
+
+    #[test]
+    fn tab_goes_through_the_bar_and_then_the_rail() {
+        let (mut rt, _end) = open(WIDE, scenes::instances_populated);
+        let order = std::array::from_fn::<_, 10, _>(|_| {
+            press(&mut rt, Key::Tab);
+            focused(&rt)
+        });
+        assert_eq!(
+            order,
+            [
+                "top-lock",
+                "top-watcher",
+                "top-launch-selected",
+                "top-launch",
+                "top-kill-all",
+                "top-refresh",
+                "top-config-folder",
+                "rail-instances",
+                "rail-repository",
+                "rail-fold",
+            ]
+        );
+    }
+
+    #[test]
+    fn reduced_motion_lands_everything_at_once() {
+        for still in [false, true] {
+            let (mut rt, _end) = open(WIDE, |s| s.config.interface.reduce_motion = still);
+            assert_eq!(rt.frame(0.1), !still, "the watcher's switch breathes");
+            rt.click("rail-settings");
+            rt.click("rail-fold");
+            rt.frame(1.0 / 60.0);
+            let early = ["rail", "rail-indicator"].map(|key| rect(&rt, key));
+            settle(&mut rt);
+            let late = ["rail", "rail-indicator"].map(|key| rect(&rt, key));
+            assert_eq!(early == late, still);
         }
     }
 
@@ -219,14 +340,50 @@ pub mod tests {
         let (mut rt, end) = open(WIDE, scenes::instances_populated);
         press(&mut rt, Key::Function(5));
         assert_eq!(sent(&end), [UiCommand::Refresh]);
-        rt.update(|s, _| s.show(Page::Settings));
-        settle(&mut rt);
-        press(&mut rt, Key::Command('f'));
-        rt.update(|s, _| assert_eq!(s.page, Page::Instances));
         press(&mut rt, Key::Command('`'));
         rt.update(|s, _| assert_eq!(s.drawer, crate::state::Drawer::Open));
         press(&mut rt, Key::Escape);
         rt.update(|s, _| assert_eq!(s.drawer, crate::state::Drawer::Closed));
+        rt.update(|s, _| s.show(Page::Settings));
+        settle(&mut rt);
+        press(&mut rt, Key::Command('f'));
+        rt.update(|s, _| assert_eq!(s.page, Page::Instances));
+    }
+
+    #[test]
+    fn shortcuts_work_while_typing() {
+        fn with_field(s: &Ui, cx: &mut Cx<Ui>) -> El {
+            let field = crate::components::form::search(
+                "field",
+                "Find",
+                &s.rows.search,
+                |s| &mut s.rows.search,
+                |_, _| (),
+            );
+            col()
+                .w_full()
+                .h_full()
+                .child(field)
+                .child(view(s, cx).grow(1.0).min_h(0.0))
+        }
+        let (mut rt, end) = open_as(with_field, WIDE, |s| s.page = Page::Settings);
+        click(&mut rt, "field");
+        press(&mut rt, Key::Text("a".into()));
+        press(&mut rt, Key::Function(5));
+        assert_eq!(sent(&end), [UiCommand::Refresh]);
+        press(&mut rt, Key::Command('`'));
+        rt.update(|s, _| {
+            assert_eq!(s.rows.search.text, "a");
+            assert_eq!(s.drawer, crate::state::Drawer::Open);
+        });
+        // One closes the drawer and one leaves the field, whichever the field lets go first.
+        press(&mut rt, Key::Escape);
+        press(&mut rt, Key::Escape);
+        assert_eq!(focused(&rt), "");
+        rt.update(|s, _| assert_eq!(s.drawer, crate::state::Drawer::Closed));
+        click(&mut rt, "field");
+        press(&mut rt, Key::Command('f'));
+        rt.update(|s, _| assert_eq!(s.page, Page::Instances));
     }
 
     #[test]
