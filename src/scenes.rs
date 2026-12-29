@@ -4,7 +4,7 @@ use crate::app;
 use crate::backend::{
     InstanceView, LaunchOrder, LaunchPlan, LockStatus, Target, UiCommand, UiEvent,
 };
-use crate::config::{Config, Loaded, Profile};
+use crate::config::{Config, Game, Loaded, Profile};
 use crate::engine::Engine;
 use crate::instance::{InstanceId, InstanceState};
 use crate::logging::LogRing;
@@ -42,6 +42,10 @@ pub const SCENES: &[Scene] = &[
     ("error_inspector", error_inspector),
     ("confirm_kill_all", confirm_kill_all),
     ("toasts", toasts),
+    ("confirm_reset", confirm_reset),
+    ("confirm_delete_profile", confirm_delete_profile),
+    ("inspector_failed", inspector_failed),
+    ("toast_over_dialog", toast_over_dialog),
 ];
 
 const TOWN: &str = "roblox://placeId=920587237";
@@ -412,8 +416,21 @@ fn settings(s: &mut Ui) {
     s.page = Page::Settings;
 }
 
-fn launch_dialog(s: &mut Ui) {
+pub fn launch_dialog(s: &mut Ui) {
     profiles(s);
+    s.config.recent = [
+        ("Adopt Me!", TOWN),
+        (
+            "Trading with friends",
+            "roblox://placeId=920587237&linkCode=5550199",
+        ),
+        ("Place 6284583030", FARM),
+    ]
+    .map(|(name, link)| Game {
+        name: name.into(),
+        link: link.into(),
+    })
+    .into();
     s.page = Page::Instances;
     s.open_launch();
 }
@@ -441,6 +458,26 @@ fn toasts(s: &mut Ui) {
     let mut stage = session();
     stage.send(UiCommand::Export(r"D:\MultiRoblox report.json".into()));
     stage.show_all(s);
+}
+
+fn confirm_reset(s: &mut Ui) {
+    settings(s);
+    s.modal = Some(Modal::ResetSettings);
+}
+
+pub fn confirm_delete_profile(s: &mut Ui) {
+    profiles(s);
+    s.modal = Some(Modal::DeleteProfile(s.config.profiles[0].id));
+}
+
+pub fn inspector_failed(s: &mut Ui) {
+    instances_populated(s);
+    s.inspect(5);
+}
+
+fn toast_over_dialog(s: &mut Ui) {
+    toasts(s);
+    s.open_launch();
 }
 
 #[cfg(test)]

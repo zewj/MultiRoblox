@@ -817,12 +817,14 @@ mod tests {
     #[test]
     fn tab_brings_fields_into_view_and_a_click_leaves_them_in_place() {
         let (mut rt, _end) = editing(farm(), MIN_SIZE);
-        let before = rect(&rt, Field::Args.key());
-        click(&mut rt, Field::Args.key());
-        assert_eq!(rect(&rt, Field::Args.key()), before);
+        let before = rect(&rt, Field::Windows.key());
+        click(&mut rt, Field::Windows.key());
+        assert_eq!(rect(&rt, Field::Windows.key()), before);
         assert!(!in_view(&rt, Field::Notes));
-        press(&mut rt, Key::Tab);
-        assert!(focused(&rt).contains(Field::Notes.key()));
+        while !focused(&rt).contains(Field::Notes.key()) {
+            press(&mut rt, Key::Tab);
+            assert!(!focused(&rt).contains("dialog-close"), "it was passed by");
+        }
         assert!(in_view(&rt, Field::Notes) && !in_view(&rt, Field::Name));
     }
 

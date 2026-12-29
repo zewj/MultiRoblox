@@ -4,6 +4,7 @@ use crate::components::Button;
 use crate::components::icons;
 use crate::motion;
 use crate::theme::theme;
+use crate::toasts;
 use rune::{Align, El, Icon, ScrollSpec, col, el, icon, row, text};
 
 /// The page's name, one line on what it is for, and its actions on the right.
@@ -110,7 +111,7 @@ pub fn value(words: impl Into<String>) -> El {
 /// A path, code or id that can be copied.
 pub fn copyable(key: &str, what: &str, words: &str) -> El {
     let t = theme();
-    let copied = words.to_owned();
+    let (what, copied) = (what.to_owned(), words.to_owned());
     row()
         .shrink()
         .min_w(0.0)
@@ -131,7 +132,7 @@ pub fn copyable(key: &str, what: &str, words: &str) -> El {
                 .icon_only(true)
                 .quiet()
                 .small()
-                .on_press(move |_, tx| tx.copy(copied.as_str())),
+                .on_press(move |_, tx| toasts::copy(&what, &copied, tx)),
         )
 }
 

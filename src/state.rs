@@ -508,6 +508,7 @@ impl Ui {
     // Errors.
 
     pub fn recover(&mut self, recovery: Recovery, tx: &mut Tx) {
+        self.toasts.resolve(recovery);
         match recovery {
             Recovery::Relaunch(id) => self.restart(vec![id], tx),
             Recovery::Stop(id) => self.stop(vec![id], tx),

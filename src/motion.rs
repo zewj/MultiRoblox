@@ -27,7 +27,7 @@ pub fn fade() -> Transition {
 /// Toasts come in from the right edge.
 pub fn toast() -> Transition {
     Transition::opacity()
-        .combined(Transition::offset(32.0, 0.0))
+        .combined(Transition::offset(32.0, 8.0))
         .springs(SpringPair::new(SPRING_LAYOUT, SPRING_SNAP))
 }
 

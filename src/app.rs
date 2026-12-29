@@ -1,5 +1,6 @@
 //! The window: bar, rail, page, drawer and dialogs around the current state, and the shortcuts.
 
+use crate::components::modal;
 use crate::motion::SPRING_LAYOUT;
 use crate::state::{Drawer, Modal, Page, Ui};
 use crate::theme::{FONT_FAMILIES, FONTS, theme};
@@ -68,6 +69,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     if let Some(modal) = &s.modal {
         // Menus opened from a dialog belong above it.
         let mut menus = Vec::new();
+        layer.push(modal::scrim((room.width, room.height)));
         layer.push(dialog(s, modal, room, &mut menus));
         layer.extend(menus);
     }
@@ -220,9 +222,16 @@ pub mod tests {
         std::iter::successors(all[at].parent, |&up| all[up].parent).map(|up| &all[up])
     }
 
-    /// Something sticks out of the window, or is cut off where no scrolling can reach it.
-    fn misfits(all: &[ElementInfo], (width, height): (f32, f32)) -> Vec<String> {
-        let mut found = Vec::new();
+    /// Something sticks out of the window or of what holds it, or is cut off where no scrolling
+    /// can reach it.
+    pub fn misfits(rt: &Runtime<Ui>, (width, height): (f32, f32)) -> Vec<String> {
+        let all = &rt.elements();
+        let escaping = rt.overflow_warnings().into_iter();
+        // An icon button may reach out by its padding, so that its icon lines up with text.
+        let mut found: Vec<String> = escaping
+            .filter(|warning| warning.overflow_pt > 8.0)
+            .map(|warning| warning.message)
+            .collect();
         for (at, e) in all.iter().enumerate() {
             let ([_, _, w, h], [x, y, seen_w, seen_h]) = (e.rect, e.visible);
             if e.exiting || seen_w <= 0.0 || seen_h <= 0.0 {
@@ -275,7 +284,7 @@ pub mod tests {
                     s.config.interface.rail_collapsed = folded;
                 });
                 let all = rt.elements();
-                let mut wrong = misfits(&all, size);
+                let mut wrong = misfits(&rt, size);
                 for part in ["top-bar", "top-status", "top-actions"] {
                     wrong.extend(overlaps(&all, part));
                 }
@@ -293,7 +302,7 @@ pub mod tests {
             col().w_full().h_full().child(view(s, cx)).child(line)
         }
         let (rt, _end) = open_as(tall, WIDE, |_| ());
-        assert!(!misfits(&rt.elements(), WIDE).is_empty());
+        assert!(!misfits(&rt, WIDE).is_empty());
     }
 
     #[test]
