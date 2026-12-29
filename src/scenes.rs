@@ -12,9 +12,11 @@ use crate::mock_backend::{MockBackend, Outcome};
 use crate::queue::CancelFlag;
 use crate::state::{Drawer, Modal, Page, Ui};
 use crate::views::profile_editor::ProfileForm;
+use crate::views::queue::RulesForm;
 use crate::worker::channel;
 use chrono::Local;
 use rune::{App, AppSpec};
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 pub type Scene = (&'static str, fn(&mut Ui));
@@ -26,6 +28,10 @@ pub const SCENES: &[Scene] = &[
     ("loading", loading),
     ("diagnostics_error_drawer", diagnostics_error_drawer),
     ("queue_active", queue_active),
+    ("queue_empty", queue_empty),
+    ("queue_held", queue_held),
+    ("queue_retrying", queue_retrying),
+    ("queue_finished", queue_finished),
     ("narrow_window", instances_populated),
     ("profiles", profiles),
     ("profiles_empty", profiles_empty),
@@ -67,6 +73,10 @@ const fn secs(n: u64) -> Duration {
 
 const fn mins(n: u64) -> Duration {
     Duration::from_secs(n * 60)
+}
+
+fn farm(clients: RangeInclusive<u32>) -> impl Iterator<Item = LaunchPlan> {
+    clients.map(|n| plan(&format!("Farm {n}"), FARM))
 }
 
 fn plan(label: &str, link: &str) -> LaunchPlan {
@@ -135,6 +145,21 @@ impl Stage {
         }));
     }
 
+    /// Adds launches that wait for "Start queue".
+    fn hold(&mut self, plans: impl IntoIterator<Item = LaunchPlan>) {
+        self.send(UiCommand::Launch(LaunchOrder {
+            plans: plans.into_iter().collect(),
+            hold: true,
+            ..LaunchOrder::default()
+        }));
+    }
+
+    fn run_until(&mut self, id: InstanceId, state: &InstanceState) {
+        while self.client(id).state != *state {
+            self.run(Duration::from_millis(200));
+        }
+    }
+
     fn mock(&mut self) -> &mut MockBackend {
         self.engine.backend()
     }
@@ -160,6 +185,14 @@ impl Stage {
         self.events
             .retain(|(_, event)| !matches!(event, UiEvent::Notice(_)));
         self.show_all(s);
+    }
+
+    /// Shows the queue page, with the rules that its launches followed.
+    fn show_queue(self, s: &mut Ui, config: Config) {
+        self.show(s);
+        s.rules = RulesForm::from(&config.rules);
+        s.config = config;
+        s.page = Page::Queue;
     }
 
     fn show_all(self, s: &mut Ui) {
@@ -257,7 +290,7 @@ fn diagnostics_error_drawer(s: &mut Ui) {
 fn queue_active(s: &mut Ui) {
     let mut config = Config::default();
     config.rules.max_concurrent = 2;
-    let mut stage = Stage::new(config);
+    let mut stage = Stage::new(config.clone());
     for outcome in [
         Outcome::Opens(secs(1)),
         Outcome::ClosesEarly {
@@ -268,12 +301,68 @@ fn queue_active(s: &mut Ui) {
     ] {
         stage.mock().script(outcome);
     }
-    stage.launch(15_340, (1..=6).map(|n| plan(&format!("Farm {n}"), FARM)));
+    stage.launch(15_340, farm(1..=6));
     stage.run(secs(10));
     stage.lose_lock();
-    while stage.client(4).state != InstanceState::PreparingLock {
-        stage.run(Duration::from_millis(200));
+    stage.run_until(4, &InstanceState::PreparingLock);
+    stage.show_queue(s, config);
+}
+
+pub fn queue_empty(s: &mut Ui) {
+    empty_state(s);
+    s.page = Page::Queue;
+}
+
+pub fn queue_held(s: &mut Ui) {
+    let mut stage = Stage::new(Config::default());
+    stage.hold(farm(1..=4));
+    stage.show(s);
+    s.page = Page::Queue;
+}
+
+/// The second client is about to be started again, and the fifth is on hold.
+pub fn queue_retrying(s: &mut Ui) {
+    let mut config = Config::default();
+    config.rules.max_concurrent = 1;
+    config.rules.auto_restart.enabled = true;
+    let mut stage = Stage::new(config.clone());
+    for outcome in [
+        Outcome::Opens(secs(1)),
+        Outcome::ClosesEarly {
+            after: secs(2),
+            code: 1,
+        },
+        Outcome::Opens(secs(40)),
+    ] {
+        stage.mock().script(outcome);
     }
+    stage.launch(15_340, farm(1..=4));
+    stage.hold(farm(5..=5));
+    stage.run_until(3, &InstanceState::Spawning);
+    stage.show_queue(s, config);
+}
+
+/// One client failed, one crashed after a while, and the last was cancelled.
+pub fn queue_finished(s: &mut Ui) {
+    let mut stage = Stage::new(Config::default());
+    for outcome in [
+        Outcome::Opens(secs(1)),
+        Outcome::ClosesEarly {
+            after: secs(2),
+            code: 1,
+        },
+        Outcome::Opens(secs(1)),
+        Outcome::Crashes {
+            after: secs(12),
+            code: ACCESS_VIOLATION,
+        },
+    ] {
+        stage.mock().script(outcome);
+    }
+    stage.launch(15_340, farm(1..=5));
+    stage.run_until(4, &InstanceState::Spawning);
+    stage.send(UiCommand::CancelQueue);
+    stage.run(secs(20));
     stage.show(s);
     s.page = Page::Queue;
 }
@@ -412,6 +501,23 @@ mod tests {
         ];
         assert_eq!(states, expected);
         assert_eq!(ui.batch, [1, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn the_other_queue_scenes_end_where_they_say() {
+        let states = |scene: fn(&mut Ui), clients: u64| {
+            let mut ui = blank();
+            scene(&mut ui);
+            let states: Vec<_> = (1..=clients)
+                .map(|id| ui.rows.get(id).unwrap().view.state.label())
+                .collect();
+            (states, ui.held)
+        };
+        assert_eq!(states(queue_held, 4), (vec!["Queued"; 4], 4));
+        let retrying = vec!["Running", "Failed", "Starting", "Queued", "Queued"];
+        assert_eq!(states(queue_retrying, 5), (retrying, 1));
+        let finished = vec!["Running", "Failed", "Running", "Exited", "Not started"];
+        assert_eq!(states(queue_finished, 5), (finished, 0));
     }
 
     #[test]

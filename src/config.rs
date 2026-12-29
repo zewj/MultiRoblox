@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub const SCHEMA_VERSION: u32 = 2;
 pub const MAX_WINDOWS: u32 = 10;
@@ -17,6 +18,8 @@ pub const MAX_STOP_TIMEOUT_MS: u64 = 60_000;
 pub const MAX_RETRIES: u32 = 10;
 pub const MAX_BACKOFF: f32 = 5.0;
 const MAX_RECENT: usize = 8;
+const SHORTEST_RETRY_WAIT: Duration = Duration::from_secs(1);
+const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// A place joined before: a name and the `roblox://` link it opens.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +101,18 @@ pub struct AutoRestart {
     pub max_retries: u32,
     /// Each retry waits this many times longer than the one before.
     pub backoff: f32,
+}
+
+impl AutoRestart {
+    /// How long to wait before starting a client again that has had `retries` of them already.
+    pub fn wait(&self, stagger: Duration, retries: u32) -> Duration {
+        let first = stagger.max(SHORTEST_RETRY_WAIT).as_secs_f64();
+        let wait = first * f64::from(self.backoff).powi(retries as i32);
+        // Growth soon passes what a `Duration` can hold.
+        Duration::try_from_secs_f64(wait)
+            .unwrap_or(LONGEST_RETRY_WAIT)
+            .min(LONGEST_RETRY_WAIT)
+    }
 }
 
 impl Default for AutoRestart {

@@ -12,8 +12,6 @@ use tracing::{info, warn};
 /// How long a launch waits for the lock before it goes ahead or gives up.
 const LOCK_PATIENCE: Duration = Duration::from_secs(2);
 const LOCK_RETRY: Duration = Duration::from_millis(250);
-const SHORTEST_BACKOFF: Duration = Duration::from_secs(1);
-const LONGEST_BACKOFF: Duration = Duration::from_secs(5 * 60);
 /// A window that has only just opened may still place itself.
 const TILE_AFTER: Duration = Duration::from_secs(1);
 
@@ -258,12 +256,7 @@ impl<B: Backend> Engine<B> {
         if !rule.enabled || row.adopted || row.retries >= rule.max_retries {
             return false;
         }
-        let growth = f64::from(rule.backoff).powi(row.retries as i32);
-        let wait = row.delay(rules).max(SHORTEST_BACKOFF).as_secs_f64() * growth;
-        // Growth soon passes what a `Duration` can hold.
-        let wait = Duration::try_from_secs_f64(wait)
-            .unwrap_or(LONGEST_BACKOFF)
-            .min(LONGEST_BACKOFF);
+        let wait = rule.wait(row.delay(rules), row.retries);
         row.retries += 1;
         row.retry_at = Some(self.now + wait);
         info!(

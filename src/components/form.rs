@@ -159,6 +159,8 @@ impl Number<'_> {
             .step(self.step)
             .stepper(true)
             .allow_empty(false)
+            // Any lower and the stepper's buttons shrink below 24 points.
+            .height(32.0)
             .on_edit(edit)
             .on_commit(move |s: &mut Ui, value: Option<f64>| {
                 if let Some(value) = value {

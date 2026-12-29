@@ -161,6 +161,10 @@ impl Ui {
         if self.quit {
             tx.quit();
         }
+        if redraw {
+            // Rune only animates what a click or a key caused, unless it is asked to.
+            tx.animated();
+        }
         redraw
     }
 
