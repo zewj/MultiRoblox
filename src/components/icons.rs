@@ -55,7 +55,6 @@ icons! {
     CHECK r#"<path d="M3 8.5l3.3 3.3L13 4.8"/>"#
     MEMORY r#"<rect x="3.5" y="3.5" width="9" height="9" rx="1.3"/><path d="M6 1.8v1.7M10 1.8v1.7M6 12.5v1.7M10 12.5v1.7M1.8 6h1.7M1.8 10h1.7M12.5 6h1.7M12.5 10h1.7"/>"#
     CLOCK r#"<circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.4"/>"#
-    PAUSE r#"<path d="M5.5 3.5v9M10.5 3.5v9"/>"#
     SPINNER r#"<path d="M8 2.4A5.6 5.6 0 1 1 2.4 8"/>"#
 
     // Editing.
@@ -66,7 +65,6 @@ icons! {
     DUPLICATE r#"<rect x="5.5" y="5.5" width="8" height="8" rx="1.3"/><path d="M3.6 10.5A1.1 1.1 0 0 1 2.5 9.4V3.6a1.1 1.1 0 0 1 1.1-1.1h5.8a1.1 1.1 0 0 1 1.1 1.1"/><path d="M9.5 7.8v3.4M7.8 9.5h3.4"/>"#
     COPY r#"<rect x="5.5" y="5.5" width="8" height="8" rx="1.3"/><path d="M3.6 10.5A1.1 1.1 0 0 1 2.5 9.4V3.6a1.1 1.1 0 0 1 1.1-1.1h5.8a1.1 1.1 0 0 1 1.1 1.1"/>"#
     TRASH r#"<path d="M2.8 4.3h10.4M6.3 4.3V3a.7.7 0 0 1 .7-.7h2a.7.7 0 0 1 .7.7v1.3M4 4.3l.6 8.3a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.3"/>"#
-    TAG r#"<path d="M2.5 3.3v4.3a1 1 0 0 0 .3.7l5 5a1 1 0 0 0 1.4 0l4.1-4.1a1 1 0 0 0 0-1.4l-5-5a1 1 0 0 0-.7-.3H3.3a.8.8 0 0 0-.8.8z"/><path d="M5.4 5.4v.1"/>"#
 
     // Navigation and tools.
     SEARCH r#"<circle cx="7" cy="7" r="4.3"/><path d="M10.2 10.2l3.3 3.3"/>"#
@@ -75,8 +73,6 @@ icons! {
     EXPORT r#"<path d="M8 9.8V2.5M5.2 5.2 8 2.5l2.8 2.7"/><path d="M2.8 9.5v2.7a1.1 1.1 0 0 0 1.1 1.1h8.2a1.1 1.1 0 0 0 1.1-1.1V9.5"/>"#
     EXTERNAL r#"<path d="M9 2.8h4.2V7M13 3 7.8 8.2"/><path d="M11.5 9.3v3a1 1 0 0 1-1 1H3.8a1 1 0 0 1-1-1V5.6a1 1 0 0 1 1-1h3"/>"#
     CHEVRON_UP r#"<path d="M4 10l4-4 4 4"/>"#
-    CHEVRON_DOWN r#"<path d="M4 6l4 4 4-4"/>"#
-    CHEVRON_LEFT r#"<path d="M10 4L6 8l4 4"/>"#
     CHEVRON_RIGHT r#"<path d="M6 4l4 4-4 4"/>"#
     SORT_UP r#"<path d="M8 12.8V3.4M4.8 6.5 8 3.3l3.2 3.2"/>"#
     SORT_DOWN r#"<path d="M8 3.2v9.4M4.8 9.5 8 12.7l3.2-3.2"/>"#

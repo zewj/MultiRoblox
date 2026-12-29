@@ -124,7 +124,6 @@ pub struct Space {
     pub md: f32,
     pub lg: f32,
     pub xl: f32,
-    pub xxl: f32,
 }
 
 pub struct Radii {
@@ -213,8 +212,7 @@ fn build() -> Theme {
             sm: 8.0,
             md: 12.0,
             lg: 16.0,
-            xl: 20.0,
-            xxl: 24.0,
+            xl: 24.0,
         },
         radius,
         ty: Typography {

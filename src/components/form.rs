@@ -4,10 +4,7 @@ use crate::motion::SPRING_SNAP;
 use crate::state::Ui;
 use crate::theme::theme;
 use rune::{El, Icon, Key, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{
-    NumberField, NumberFieldState, SegmentedControl, SegmentedLook, Select, SelectAppearance,
-    Switch, TextInput,
-};
+use rune_kit::{SegmentedControl, SegmentedLook, Select, SelectAppearance, Switch, TextInput};
 use std::rc::Rc;
 
 fn words(label: &str, detail: &str) -> El {
@@ -143,47 +140,6 @@ pub fn search(
             });
     }
     input.build(&theme().kit).key(key)
-}
-
-/// A whole number with stepper buttons. `commit` runs once a valid value is settled.
-pub struct Number<'a> {
-    pub key: &'static str,
-    pub label: &'a str,
-    pub suffix: &'static str,
-    pub min: f64,
-    pub max: f64,
-    pub step: f64,
-    pub value: &'a NumberFieldState,
-}
-
-impl Number<'_> {
-    pub fn build(
-        self,
-        edit: impl for<'a> Fn(&'a mut Ui) -> &'a mut NumberFieldState + 'static,
-        commit: impl Fn(&mut Ui, f64) + 'static,
-    ) -> El {
-        let field = NumberField::new(self.value)
-            .label(self.label)
-            .range(self.min..=self.max)
-            .integer()
-            .step(self.step)
-            .stepper(true)
-            .allow_empty(false)
-            // Any lower and the stepper's buttons shrink below 24 points.
-            .height(32.0)
-            .on_edit(edit)
-            .on_commit(move |s: &mut Ui, value: Option<f64>| {
-                if let Some(value) = value {
-                    commit(s, value);
-                }
-            });
-        let field = if self.suffix.is_empty() {
-            field
-        } else {
-            field.suffix(self.suffix)
-        };
-        field.build(&theme().kit).key(self.key)
-    }
 }
 
 /// A few choices side by side, with a pill that slides to the chosen one.

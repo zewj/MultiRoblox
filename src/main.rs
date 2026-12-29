@@ -1,6 +1,4 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-// Goes away once the interface uses every part.
-#![allow(dead_code)]
 //! Holds Roblox's single-instance lock so every launch opens its own window, and manages those
 //! windows.
 

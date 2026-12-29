@@ -91,10 +91,6 @@ impl LaunchQueue {
             .then_some(self.not_before)
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.waiting.is_empty()
-    }
-
     pub fn held(&self) -> usize {
         self.waiting.iter().filter(|entry| entry.held).count()
     }
@@ -129,7 +125,7 @@ mod tests {
         q.spawned(ms(2000), second.stagger);
         assert_eq!(q.take_turn(ms(2499)), None);
         assert_eq!(q.take_turn(ms(2500)).unwrap().id, 3);
-        assert!(q.is_empty());
+        assert!(q.waiting.is_empty());
         assert_eq!(q.next_due(), None);
     }
 
@@ -160,7 +156,7 @@ mod tests {
         let turn = q.take_turn(ms(0)).unwrap();
         q.spawned(ms(0), turn.stagger);
         assert_eq!(q.cancel(), [2, 3]);
-        assert!(q.is_empty());
+        assert!(q.waiting.is_empty());
         q.push(4, ms(0), false);
         assert_eq!(q.take_turn(ms(1)).unwrap().id, 4);
     }

@@ -50,7 +50,7 @@ impl Dialog {
     fn frame(self, window: (f32, f32), purpose: impl FnOnce(El) -> El) -> El {
         let t = theme();
         let (width, height) = window;
-        let margin = t.space.xxl;
+        let margin = t.space.xl;
         let header = row()
             .w_full()
             .h(48.0)

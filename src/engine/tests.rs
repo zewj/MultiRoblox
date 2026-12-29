@@ -1306,7 +1306,8 @@ fn check_rules(engine: &Engine<MockBackend>) {
         count(InstanceState::PreparingLock),
         usize::from(engine.preparing.is_some())
     );
-    assert_eq!(engine.queue.is_empty(), count(InstanceState::Queued) == 0);
+    let waits = engine.queue.held() > 0 || engine.queue.next_due().is_some();
+    assert_eq!(waits, count(InstanceState::Queued) > 0);
     for row in rows {
         assert_eq!(row.stop.is_some(), row.state == InstanceState::Stopping);
         assert!(row.retry_at.is_none() || row.state.is_finished());

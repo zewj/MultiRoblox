@@ -247,7 +247,7 @@ fn audit(s: &Ui, shape: Shape) -> El {
             .w_full()
             .px(t.space.lg)
             .py(t.space.md)
-            .gap(t.space.xxl)
+            .gap(t.space.xl)
             .items_start()
             .children(parts),
     )

@@ -145,7 +145,7 @@ pub fn empty_state(picture: &'static Icon, title: &str, detail: &str, actions: V
         .grow(1.0)
         .center()
         .gap(t.space.sm)
-        .padding(t.space.xxl)
+        .padding(t.space.xl)
         .transition(motion::fade())
         .child(icon(picture, 32.0).color(t.c.icon_muted).a11y_hidden())
         .child(

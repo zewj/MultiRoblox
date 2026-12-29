@@ -97,7 +97,7 @@ fn section(room: Room, title: &str, detail: &str, body: El) -> El {
     }
     row()
         .w_full()
-        .gap(t.space.xxl)
+        .gap(t.space.xl)
         .items_start()
         // Lines the title up with the first row's name.
         .child(heading.w(184.0).pt(10.0))
