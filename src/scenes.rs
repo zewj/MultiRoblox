@@ -1,6 +1,5 @@
 //! Named moments for `--scene`, headless pictures and tests, played out on the simulated backend.
 
-use crate::app;
 use crate::backend::{
     InstanceView, LaunchOrder, LaunchPlan, LockStatus, Target, UiCommand, UiEvent,
 };
@@ -15,7 +14,6 @@ use crate::views::profile_editor::ProfileForm;
 use crate::views::queue::RulesForm;
 use crate::worker::channel;
 use chrono::Local;
-use rune::{App, AppSpec};
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
@@ -54,13 +52,14 @@ const FARM: &str = "roblox://placeId=6284583030";
 const ACCESS_VIOLATION: u32 = 0xC000_0005;
 
 /// Does what `--snap`, `--tree` and Rune's other headless options ask for.
+#[cfg(feature = "scenes")]
 pub fn render() {
-    let spec = AppSpec {
+    let spec = rune::AppSpec {
         init: blank,
         scenes: SCENES,
-        ..app::spec()
+        ..crate::app::spec()
     };
-    App::new(spec).run();
+    rune::App::new(spec).run();
 }
 
 /// A window whose commands go nowhere.
@@ -101,14 +100,11 @@ struct Stage {
 
 impl Stage {
     fn new(config: Config) -> Self {
-        let mut mock = MockBackend::new();
-        // These show the app as it is on Windows.
-        mock.features.simulated = false;
         let log = LogRing::default();
         let logging = tracing::subscriber::set_default(log.clone());
         let loaded = Loaded { config, note: None };
         let mut stage = Self {
-            engine: Engine::new(mock, loaded, log, CancelFlag::default()),
+            engine: Engine::new(MockBackend::new(), loaded, log, CancelFlag::default()),
             now: Duration::ZERO,
             events: Vec::new(),
             _logging: logging,

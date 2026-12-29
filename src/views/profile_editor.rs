@@ -527,13 +527,12 @@ fn windows(s: &Ui, form: &ProfileForm) -> El {
 
 fn arrange(s: &Ui, form: &ProfileForm) -> El {
     let layout = s.config.rules.tile_layout.label().to_lowercase();
-    let blocked = !s.features().tiling;
     form::toggle(
         "profile-tile",
         "Arrange the windows afterwards",
         &format!("Uses the {layout} layout from Queue & rules."),
         form.profile.tile,
-        blocked.then_some("Arranging windows isn't supported on this system."),
+        None,
         |s, on, _| {
             if let Some(form) = opened(s) {
                 form.profile.tile = on;
@@ -640,7 +639,7 @@ mod tests {
     use super::*;
     use crate::app::MIN_SIZE;
     use crate::app::tests::{WIDE, click, open, press, rect, sent, settle, shows};
-    use crate::backend::{Features, SystemInfo, UiCommand, UiEvent};
+    use crate::backend::UiCommand;
     use crate::state::Page;
     use crate::worker::WorkerEnd;
     use rune::Runtime;
@@ -1004,34 +1003,10 @@ mod tests {
     }
 
     #[test]
-    fn arranging_says_why_it_is_unavailable() {
+    fn arranging_is_switched_off_and_saved() {
         let (mut rt, end) = editing(farm(), WIDE);
         click(&mut rt, "profile-tile");
         click(&mut rt, "profile-save");
         assert!(!saved(&end)[0].tile);
-
-        let (mut rt, end) = editing(farm(), WIDE);
-        rt.update(|s, _| {
-            let features = Features {
-                simulated: true,
-                tiling: false,
-                autostart: false,
-            };
-            s.apply(
-                UiEvent::System(SystemInfo {
-                    elevated: false,
-                    features,
-                }),
-                0.0,
-            );
-        });
-        settle(&mut rt);
-        assert!(says(
-            &rt,
-            "Arranging windows isn't supported on this system."
-        ));
-        click(&mut rt, "profile-tile");
-        click(&mut rt, "profile-save");
-        assert!(saved(&end)[0].tile, "the switch stays as it was");
     }
 }

@@ -1,8 +1,8 @@
 //! Everything the interface knows, and what its controls do. Only handlers and `poll` change it.
 
 use crate::backend::{
-    Audit, Features, LaunchOrder, LaunchPlan, LockStatus, Notice, PlayerStatus, Snapshot,
-    SystemInfo, Target, UiCommand, UiEvent,
+    Audit, LaunchOrder, LaunchPlan, LockStatus, Notice, PlayerStatus, Snapshot, Target, UiCommand,
+    UiEvent,
 };
 use crate::config::{Config, Profile, ProfileId, TileLayout};
 use crate::diagnostics;
@@ -84,7 +84,7 @@ pub struct Ui {
     pub config: Config,
     pub page: Page,
     /// `None` until the worker has reported in.
-    system: Option<SystemInfo>,
+    pub elevated: Option<bool>,
     pub player: Option<PlayerStatus>,
     /// The first report about clients has arrived.
     pub ready: bool,
@@ -126,7 +126,7 @@ impl Ui {
             rules: RulesForm::from(&config.rules),
             config,
             page: Page::default(),
-            system: None,
+            elevated: None,
             player: None,
             ready: false,
             rows: Rows::default(),
@@ -170,7 +170,7 @@ impl Ui {
 
     pub fn apply(&mut self, event: UiEvent, now: f64) -> bool {
         match event {
-            UiEvent::System(system) => changed(&mut self.system, Some(system)),
+            UiEvent::Elevated(elevated) => changed(&mut self.elevated, Some(elevated)),
             UiEvent::Player(player) => changed(&mut self.player, Some(player)),
             UiEvent::Snapshot(snapshot) => self.take_snapshot(*snapshot),
             UiEvent::Audit(audit) => {
@@ -258,24 +258,6 @@ impl Ui {
         // A worker that is gone or stuck can't be told. The caller only waits so long.
         let _ = self.link.send(UiCommand::Shutdown);
         self.worker.take()
-    }
-
-    // What the system can do.
-
-    pub fn elevated(&self) -> Option<bool> {
-        self.system.map(|system| system.elevated)
-    }
-
-    /// Everything counts as supported until the worker has said otherwise.
-    pub fn features(&self) -> Features {
-        self.system.map_or(
-            Features {
-                simulated: false,
-                tiling: true,
-                autostart: true,
-            },
-            |system| system.features,
-        )
     }
 
     // Clients.

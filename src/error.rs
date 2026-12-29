@@ -68,8 +68,6 @@ pub enum BackendError {
     StillRunning,
     #[error("{count} windows are too many to tile on this monitor")]
     TooManyWindows { count: usize },
-    #[error("Couldn't {action} on this system")]
-    Unsupported { action: Action },
 }
 
 pub const ERROR_FILE_NOT_FOUND: u32 = 2;
@@ -137,7 +135,6 @@ impl BackendError {
             BackendError::TooManyWindows { .. } => {
                 "Each window would be smaller than 200 by 150 pixels. Close some clients or use the cascade layout."
             }
-            BackendError::Unsupported { .. } => "This build only simulates Windows features.",
         }
     }
 
@@ -163,7 +160,6 @@ impl BackendError {
             BackendError::NoWindow { seconds } => format!("NO_WINDOW after {seconds}s"),
             BackendError::StillRunning => "STILL_RUNNING".into(),
             BackendError::TooManyWindows { count } => format!("TOO_MANY_WINDOWS {count}"),
-            BackendError::Unsupported { .. } => "UNSUPPORTED".into(),
         }
     }
 
@@ -252,9 +248,6 @@ mod tests {
             BackendError::NoWindow { seconds: 60 },
             BackendError::StillRunning,
             BackendError::TooManyWindows { count: 40 },
-            BackendError::Unsupported {
-                action: Action::TileWindows,
-            },
         ];
         for error in errors {
             let info = error.info(None);

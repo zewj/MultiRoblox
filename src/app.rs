@@ -177,13 +177,11 @@ pub mod tests {
 
     pub fn press(rt: &mut Runtime<Ui>, key: Key) {
         let command = matches!(key, Key::Command(_));
-        let mac = cfg!(target_os = "macos");
         rt.key(KeyEvent {
             key,
             mods: Mods {
                 cmd: command,
-                ctrl: command && !mac,
-                logo: command && mac,
+                ctrl: command,
                 ..Mods::default()
             },
         });

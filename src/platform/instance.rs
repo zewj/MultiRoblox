@@ -1,7 +1,6 @@
 //! One copy of MultiRoblox at a time. A second one asks the first to show its window.
 
 use super::ffi::{last_error, new_mutex, own, wide};
-use crate::platform::Claim;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::ptr::null;
 use std::thread;
@@ -14,6 +13,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWi
 
 const TOOL_MUTEX: &str = "MultiRoblox.SingleInstance";
 const SHOW_EVENT: &str = "MultiRoblox.ShowWindow";
+
+/// Whether this copy may run, or another one already does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Claim {
+    Ours,
+    Running,
+}
 
 /// Holds the claim until the process ends.
 pub fn claim_tool_instance() -> Claim {

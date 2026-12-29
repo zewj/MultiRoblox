@@ -12,20 +12,36 @@ build = "build.rs"
 name = "MultiRoblox"
 path = "src/main.rs"
 
+[features]
+# Draws the window into a picture without opening one:
+# cargo run --features scenes -- --scene queue_active --snap queue.png
+scenes = ["rune/headless", "rune/devtools"]
+
 [dependencies]
 # Rune is pre-release: both crates must share this one rev of its dev branch.
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["native-file-dialog"] }
+# Its default features also bring video, spell checking, web support and nine picture formats.
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
+    "accessibility",
+    "autohint",
+    "cpu-boot",
+    "icons",
+    "layer-effects",
+    "native-file-dialog",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "text-edit",
+    "text-full",
+    "text-selection",
+    "tt-hinting",
+    "virtual-list",
+] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 thiserror = "2"
 tracing = "0.1"
-
-[dev-dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["test-support"] }
-
-[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
@@ -39,8 +55,15 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Shell",
 ] }
 
+[dev-dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["headless", "devtools", "test-support"] }
+
 [build-dependencies]
 winresource = "0.1"
+
+# The tests lay out whole windows. With unoptimized dependencies they take fourteen times as long.
+[profile.dev.package."*"]
+opt-level = 1
 
 [profile.release]
 opt-level = 3

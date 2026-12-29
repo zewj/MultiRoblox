@@ -11,7 +11,7 @@ mod watch;
 
 use crate::backend::{
     Audit, Backend, InstanceView, LaunchPlan, LockStatus, Notice, PlayerStatus, ProcessInfo, Retry,
-    Snapshot, SystemInfo, UiCommand, UiEvent,
+    Snapshot, UiCommand, UiEvent,
 };
 use crate::config::{Config, LoadNote, Loaded, Rules, TileLayout};
 use crate::diagnostics::{self, Facts};
@@ -134,7 +134,7 @@ fn details(info: &ErrorInfo) -> String {
 
 pub struct Engine<B: Backend> {
     backend: B,
-    system: SystemInfo,
+    elevated: bool,
     config: Config,
     log: LogRing,
     cancel: CancelFlag,
@@ -176,13 +176,9 @@ pub struct Engine<B: Backend> {
 
 impl<B: Backend> Engine<B> {
     pub fn new(backend: B, loaded: Loaded, log: LogRing, cancel: CancelFlag) -> Self {
-        let system = SystemInfo {
-            elevated: backend.is_elevated(),
-            features: backend.features(),
-        };
         let mut engine = Engine {
+            elevated: backend.is_elevated(),
             backend,
-            system,
             config: loaded.config,
             log,
             cancel,
@@ -218,21 +214,15 @@ impl<B: Backend> Engine<B> {
     }
 
     fn introduce(&mut self) {
-        let rights = if self.system.elevated {
+        let rights = if self.elevated {
             "as administrator"
         } else {
             "with standard rights"
         };
         info!("MultiRoblox {} started {rights}", env!("CARGO_PKG_VERSION"));
-        if self.system.features.simulated {
-            warn!("Roblox only runs on Windows, so every client here is simulated");
-        }
-        self.emit(UiEvent::System(self.system));
+        self.emit(UiEvent::Elevated(self.elevated));
         self.check_player();
 
-        if !self.system.features.autostart {
-            return;
-        }
         if self.config.behaviour.start_with_windows {
             // The entry holds a path, which is stale after the program was moved.
             self.apply_autostart();
@@ -390,7 +380,7 @@ impl<B: Backend> Engine<B> {
     }
 
     /// For steering a simulated system.
-    #[cfg(any(test, debug_assertions))]
+    #[cfg(any(test, feature = "scenes"))]
     pub fn backend(&mut self) -> &mut B {
         &mut self.backend
     }
@@ -408,7 +398,7 @@ impl<B: Backend> Engine<B> {
         let handlers = ["roblox", "roblox-player"]
             .map(|scheme| (scheme, self.backend.protocol_handler(scheme)));
         diagnostics::report(&Facts {
-            system: self.system,
+            elevated: self.elevated,
             processors: self.backend.logical_processors(),
             config: &self.config,
             player: self.player.as_ref(),

@@ -71,14 +71,6 @@ pub struct Launched {
     pub pid: Option<u32>,
 }
 
-/// Which parts of Windows this backend can really drive.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Features {
-    pub simulated: bool,
-    pub tiling: bool,
-    pub autostart: bool,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlayerStatus {
     /// The path from the settings exists.
@@ -93,7 +85,6 @@ pub enum PlayerStatus {
 
 /// Every call may block, so only the worker thread makes them.
 pub trait Backend: 'static {
-    fn features(&self) -> Features;
     fn is_elevated(&self) -> bool;
     fn logical_processors(&self) -> u32;
 
@@ -179,7 +170,8 @@ pub enum UiCommand {
 /// From the worker to the interface.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiEvent {
-    System(SystemInfo),
+    /// Whether MultiRoblox runs as administrator.
+    Elevated(bool),
     Player(PlayerStatus),
     Snapshot(Box<Snapshot>),
     Audit(Box<Audit>),
@@ -189,12 +181,6 @@ pub enum UiEvent {
     Autostart(bool),
     /// The last client closed and the settings say to quit with it.
     QuitRequested,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SystemInfo {
-    pub elevated: bool,
-    pub features: Features,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

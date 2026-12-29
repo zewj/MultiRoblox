@@ -56,8 +56,7 @@ fn status(s: &Ui) -> El {
         .center_y()
         .child(lock(s))
         .child(watcher(s))
-        .children(s.elevated().map(rights))
-        .children(s.features().simulated.then(preview))
+        .children(s.elevated.map(rights))
 }
 
 fn pressable(pill: El, tone: Tone) -> El {
@@ -170,12 +169,6 @@ fn rights(elevated: bool) -> El {
         .child(text(words).font(t.ty.small_label).color(ink))
 }
 
-fn preview() -> El {
-    badge::tag("Preview")
-        .key("top-preview")
-        .help("These clients are simulated. MultiRoblox opens real ones on Windows only.")
-}
-
 fn actions(s: &Ui, room: Room) -> El {
     let short = room.width < WORDS_FROM;
     let shorter = room.width < ALL_WORDS_FROM;
@@ -245,21 +238,10 @@ mod tests {
     use super::*;
     use crate::app::MIN_SIZE;
     use crate::app::tests::{WIDE, click, open, overlaps, press, rect, sent, shows};
-    use crate::backend::{Features, SystemInfo, UiCommand, UiEvent};
+    use crate::backend::UiCommand;
     use crate::error::BackendError;
     use crate::scenes;
     use rune::{Key, Runtime};
-
-    fn system(elevated: bool, simulated: bool) -> UiEvent {
-        UiEvent::System(SystemInfo {
-            elevated,
-            features: Features {
-                simulated,
-                tiling: true,
-                autostart: true,
-            },
-        })
-    }
 
     fn blocked() -> LockStatus {
         LockStatus::Blocked(BackendError::LockHeldElsewhere.info(None))
@@ -290,7 +272,7 @@ mod tests {
         ] {
             let (rt, _end) = open((width, WIDE.1), |s| {
                 scenes::instances_populated(s);
-                s.apply(system(false, true), 0.0);
+                s.elevated = Some(false);
                 s.lock = blocked();
                 s.watching = false;
             });
@@ -328,11 +310,9 @@ mod tests {
     #[test]
     fn rights_are_shown_once_they_are_known() {
         let (rt, _end) = open(WIDE, |_| ());
-        assert!(!shows(&rt, "top-rights") && !shows(&rt, "top-preview"));
+        assert!(!shows(&rt, "top-rights"));
         for (elevated, words) in [(true, "Elevated"), (false, "Standard")] {
-            let (rt, _end) = open(WIDE, |s| {
-                s.apply(system(elevated, false), 0.0);
-            });
+            let (rt, _end) = open(WIDE, |s| s.elevated = Some(elevated));
             assert!(
                 rt.elements()
                     .iter()

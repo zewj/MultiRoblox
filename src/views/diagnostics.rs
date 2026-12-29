@@ -383,7 +383,7 @@ fn processes(s: &Ui) -> El {
 }
 
 fn system(s: &Ui) -> El {
-    let rights = match s.elevated() {
+    let rights = match s.elevated {
         None => "Checking",
         Some(true) => "Administrator (elevated)",
         Some(false) => "Standard user",

@@ -158,7 +158,6 @@ impl LaunchForm {
     fn order(&self, s: &Ui, hold: bool) -> Result<(Profile, LaunchOrder), String> {
         let profile = self.as_profile(&s.config)?;
         let mut order = order_for(&profile, hold)?;
-        order.tile &= s.features().tiling;
         if self.what != What::Profile {
             // The worker numbers clients that have no name of their own.
             for plan in &mut order.plans {
@@ -519,7 +518,7 @@ pub fn view(s: &Ui, form: &LaunchForm, room: Room, layer: &mut Vec<El>) -> El {
         "Arrange windows when done",
         &format!("{layout} layout, once all of them are open."),
         form.numbers().tile,
-        (!s.features().tiling).then_some("MultiRoblox can't arrange windows on this system."),
+        None,
         |s, on, _| {
             if let Some(form) = open_form(s) {
                 form.numbers_mut().tile = on;
@@ -589,7 +588,7 @@ mod tests {
     use super::*;
     use crate::app::MIN_SIZE;
     use crate::app::tests::{WIDE, click, misfits, open, press, sent, settle, shows};
-    use crate::backend::{Features, LaunchPlan, SystemInfo, UiCommand, UiEvent};
+    use crate::backend::{LaunchPlan, UiCommand};
     use crate::components::modal::tests::{blocked, words};
     use crate::scenes;
     use crate::worker::WorkerEnd;
@@ -824,27 +823,6 @@ mod tests {
         };
         assert_eq!(form.profile, expected);
         assert_eq!(sent(&end), []);
-    }
-
-    #[test]
-    fn a_system_without_tiling_says_so_and_never_tiles() {
-        let features = Features {
-            simulated: false,
-            tiling: false,
-            autostart: true,
-        };
-        let system = SystemInfo {
-            elevated: false,
-            features,
-        };
-        let (mut rt, end) = open(WIDE, |s| {
-            scenes::launch_dialog(s);
-            s.apply(UiEvent::System(system), 0.0);
-        });
-        choose(&mut rt, What::Profile);
-        assert!(words(&rt).contains("can't arrange windows on this system"));
-        click(&mut rt, GO);
-        assert!(matches!(&sent(&end)[..], [UiCommand::Launch(order)] if !order.tile));
     }
 
     #[test]

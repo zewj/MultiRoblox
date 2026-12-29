@@ -1,7 +1,7 @@
 //! The report behind "Export diagnostics" and `--doctor`. People paste it into public issues, so
 //! names, links and notes stay out of it and all other text is redacted.
 
-use crate::backend::{Audit, InstanceView, LockStatus, PlayerStatus, Snapshot, SystemInfo};
+use crate::backend::{Audit, InstanceView, LockStatus, PlayerStatus, Snapshot};
 use crate::config::{self, Behaviour, Config, Interface, Rules};
 use crate::error::ErrorInfo;
 use crate::instance::{InstanceId, InstanceState};
@@ -13,7 +13,7 @@ use std::cmp::Reverse;
 use std::path::Path;
 
 pub struct Facts<'a> {
-    pub system: SystemInfo,
+    pub elevated: bool,
     pub processors: u32,
     pub config: &'a Config,
     /// `None` before the first check.
@@ -32,11 +32,9 @@ pub fn report(facts: &Facts<'_>) -> String {
         version: env!("CARGO_PKG_VERSION"),
         created: stamp(Local::now()),
         system: System {
-            os: std::env::consts::OS,
             arch: std::env::consts::ARCH,
             processors: facts.processors,
-            elevated: facts.system.elevated,
-            simulated: facts.system.features.simulated,
+            elevated: facts.elevated,
         },
         player: Player::new(facts.player, &private),
         link_handlers: facts
@@ -114,11 +112,9 @@ struct Report<'a> {
 
 #[derive(Serialize)]
 struct System {
-    os: &'static str,
     arch: &'static str,
     processors: u32,
     elevated: bool,
-    simulated: bool,
 }
 
 #[derive(Serialize)]
@@ -361,7 +357,7 @@ fn swap_words(text: &str, name: &str, stand_in: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::{Features, Retry};
+    use crate::backend::Retry;
     use crate::config::{Client as Player, Game, Profile};
     use crate::error::{Action, BackendError};
     use crate::instance::{ExitCause, ExitInfo};
@@ -486,14 +482,7 @@ mod tests {
         ];
         let player = PlayerStatus::Chosen(PathBuf::from(format!(r"{HOME}\Custom.exe")));
         report(&Facts {
-            system: SystemInfo {
-                elevated: true,
-                features: Features {
-                    simulated: false,
-                    tiling: true,
-                    autostart: true,
-                },
-            },
+            elevated: true,
             processors: 16,
             config: &config(),
             player: Some(&player),

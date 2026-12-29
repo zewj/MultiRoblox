@@ -284,7 +284,6 @@ fn appearance(s: &Ui, system_still: bool) -> El {
 
 fn behaviour(s: &Ui) -> El {
     let does = &s.config.behaviour;
-    let autostart = s.features().autostart;
     let no_tray = s.tray_error.is_some().then_some(
         "Off because Windows didn't show the tray icon. Restart MultiRoblox to try again.",
     );
@@ -294,7 +293,7 @@ fn behaviour(s: &Ui) -> El {
             "Start with Windows",
             "MultiRoblox starts when you sign in and waits in the tray.",
             does.start_with_windows,
-            (!autostart).then_some("Only works on Windows. This build simulates it."),
+            None,
             |s, on, tx| s.change(|config| config.behaviour.start_with_windows = on, tx),
         ),
         form::toggle(
@@ -466,7 +465,7 @@ fn releases_opened(s: &mut Ui, result: Result<(), OpenUrlError>, tx: &mut Tx) {
 mod tests {
     use super::*;
     use crate::app::tests::{click, open, press, rect, sent, settle, shows};
-    use crate::backend::{Features, SystemInfo, UiCommand, UiEvent};
+    use crate::backend::UiCommand;
     use crate::config::Config;
     use crate::state::{Drawer, Page};
     use crate::worker::WorkerEnd;
@@ -545,22 +544,11 @@ mod tests {
         let (mut rt, end) = page(TALL, |s| {
             s.config.client.exe = Some(exe());
             s.tray_error = Some("no notification area".into());
-            let features = Features {
-                simulated: true,
-                tiling: true,
-                autostart: false,
-            };
-            let system = SystemInfo {
-                elevated: false,
-                features,
-            };
-            s.apply(UiEvent::System(system), 0.0);
         });
         rt.set_system_reduced_motion(true);
         settle(&mut rt);
         for (key, why) in [
             ("protocol-handler", "The player you chose opens games"),
-            ("start-with-windows", "Only works on Windows"),
             ("start-minimized", "didn't show the tray icon"),
             ("close-to-tray", "didn't show the tray icon"),
             ("reduce-motion", "switched off in Windows"),

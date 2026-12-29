@@ -1,12 +1,12 @@
-#![cfg(any(test, debug_assertions, not(windows)))]
-// Tests steer much more of it than a preview does.
+#![cfg(any(test, feature = "scenes"))]
+// Tests steer much more of it than the scenes do.
 #![cfg_attr(not(test), allow(dead_code))]
-//! A simulated system for tests, headless scenes and previews on other platforms.
+//! A simulated Windows for tests and headless scenes.
 //!
 //! Its clock only moves when the engine scans, so the same commands always play out the same way.
 
 use crate::backend::{
-    Backend, Features, LaunchRequest, Launched, PlayerStatus, Priority, ProcessInfo, Target,
+    Backend, LaunchRequest, Launched, PlayerStatus, Priority, ProcessInfo, Target,
 };
 use crate::config::{Config, TileLayout};
 use crate::error::{Action, BackendError, ERROR_ACCESS_DENIED};
@@ -126,7 +126,6 @@ pub struct MockBackend {
     lock: Lock,
 
     pub next_pid: u32,
-    pub features: Features,
     pub elevated: bool,
     pub player: PlayerStatus,
     pub autostart: bool,
@@ -158,11 +157,6 @@ impl MockBackend {
             script: VecDeque::new(),
             exit_codes: HashMap::new(),
             lock: Lock::Free,
-            features: Features {
-                simulated: true,
-                tiling: true,
-                autostart: true,
-            },
             elevated: false,
             player: PlayerStatus::Found(PLAYER.into()),
             autostart: false,
@@ -180,15 +174,6 @@ impl MockBackend {
             saved: Vec::new(),
             files: Vec::new(),
         }
-    }
-
-    /// For running the app where Roblox can't. Windows-only controls are off, as they would be.
-    pub fn preview() -> Self {
-        let mut mock = Self::new();
-        mock.features.tiling = false;
-        mock.features.autostart = false;
-        mock.open_client(Duration::from_secs(12 * 60 + 40));
-        mock
     }
 
     /// Adds a client that has been open for `age`. Returns its process id.
@@ -313,10 +298,6 @@ fn denied(action: Action) -> BackendError {
 }
 
 impl Backend for MockBackend {
-    fn features(&self) -> Features {
-        self.features
-    }
-
     fn is_elevated(&self) -> bool {
         self.elevated
     }
@@ -466,11 +447,6 @@ impl Backend for MockBackend {
     }
 
     fn tile(&mut self, windows: &[isize], layout: TileLayout) -> Result<usize, BackendError> {
-        if !self.features.tiling {
-            return Err(BackendError::Unsupported {
-                action: Action::TileWindows,
-            });
-        }
         self.tiled.push((windows.to_vec(), layout));
         Ok(windows.len())
     }
@@ -612,12 +588,5 @@ mod tests {
         assert_eq!(mock.kill(pid), Err(denied(Action::CloseClient)));
         assert_eq!(mock.request_close(window), Err(denied(Action::CloseClient)));
         assert!(mock.is_open(pid));
-    }
-
-    #[test]
-    fn the_preview_starts_with_an_open_client_and_no_windows_features() {
-        let mut mock = MockBackend::preview();
-        assert_eq!(mock.scan(secs(0)).unwrap().len(), 1);
-        assert!(!mock.features().tiling && !mock.features().autostart);
     }
 }

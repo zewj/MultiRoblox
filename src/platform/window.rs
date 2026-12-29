@@ -1,9 +1,9 @@
 //! Windows of the clients: finding, closing, focusing and arranging them.
 
 use super::ffi::{last_error, wide};
+use super::layout::{self, Rect};
 use crate::config::TileLayout;
 use crate::error::{Action, BackendError};
-use crate::platform::layout::{self, Rect};
 use tracing::warn;
 use windows_sys::Win32::Foundation::{ERROR_INVALID_WINDOW_HANDLE, HWND, LPARAM};
 use windows_sys::Win32::Graphics::Gdi::{

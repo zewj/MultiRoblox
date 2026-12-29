@@ -8,13 +8,11 @@ use crate::theme::theme;
 use crate::util;
 use rune::{El, Icon, Orientation, Tx, col, el, icon, row, text};
 
-const UNSUPPORTED: &str = "MultiRoblox can't move windows on this system";
 /// The monitor in a preview, 16 by 9.
 const MONITOR: (f32, f32) = (112.0, 63.0);
 
 pub fn card(s: &Ui) -> El {
     let t = theme();
-    let supported = s.features().tiling;
     let chosen = s.config.rules.tile_layout;
     let open = s
         .rows
@@ -22,11 +20,7 @@ pub fn card(s: &Ui) -> El {
         .iter()
         .filter(|row| row.view.has_window)
         .count();
-    let blocked = match open {
-        _ if !supported => Some(UNSUPPORTED),
-        0 => Some("No client has a window open"),
-        _ => None,
-    };
+    let blocked = (open == 0).then_some("No client has a window open");
     let presets = col()
         .key("layouts")
         .role("radiogroup")
@@ -36,7 +30,7 @@ pub fn card(s: &Ui) -> El {
         .w_full()
         .equal_columns(TileLayout::ALL.len())
         .gap(t.space.md)
-        .children(TileLayout::ALL.map(|layout| preset(layout, layout == chosen, supported)));
+        .children(TileLayout::ALL.map(|layout| preset(layout, layout == chosen)));
     let arrange = Button::new("Arrange windows now")
         .key("arrange")
         .icon(picture(chosen))
@@ -77,19 +71,15 @@ fn key(layout: TileLayout) -> &'static str {
     }
 }
 
-fn preset(layout: TileLayout, chosen: bool, supported: bool) -> El {
+fn preset(layout: TileLayout, chosen: bool) -> El {
     let t = theme();
-    let ink = if supported {
-        t.c.text_primary
-    } else {
-        t.c.text_muted
-    };
-    let (width, edge) = if chosen && supported {
+    let ink = t.c.text_primary;
+    let (width, edge) = if chosen {
         (2.0, t.c.accent)
     } else {
         (1.0, t.c.border_control)
     };
-    let preset = col()
+    col()
         .key(key(layout))
         .role("radio")
         .label(layout.label())
@@ -100,7 +90,7 @@ fn preset(layout: TileLayout, chosen: bool, supported: bool) -> El {
         .radius(t.radius.control)
         .border(width, edge)
         .motion(SPRING_SNAP)
-        .child(preview(layout, chosen && supported))
+        .child(preview(layout, chosen))
         .child(
             row()
                 .w_full()
@@ -111,21 +101,14 @@ fn preset(layout: TileLayout, chosen: bool, supported: bool) -> El {
                 .a11y_hidden()
                 .child(icon(picture(layout), 16.0).color(ink))
                 .child(text(layout.label()).font(t.ty.label).color(ink).grow(1.0))
-                .children(chosen.then(|| {
-                    icon(&icons::CHECK, 16.0).color(if supported { t.c.accent_text } else { ink })
-                })),
-        );
-    if supported {
-        preset
-            .hover_fill(t.c.bg_elevated)
-            .press_scale(PRESS_SCALE)
-            .press_motion(SPRING_SNAP, SPRING_SNAP)
-            .on_press(move |s: &mut Ui, tx: &mut Tx| {
-                s.change(|config| config.rules.tile_layout = layout, tx);
-            })
-    } else {
-        preset.aria_disabled(true).help(UNSUPPORTED)
-    }
+                .children(chosen.then(|| icon(&icons::CHECK, 16.0).color(t.c.accent_text))),
+        )
+        .hover_fill(t.c.bg_elevated)
+        .press_scale(PRESS_SCALE)
+        .press_motion(SPRING_SNAP, SPRING_SNAP)
+        .on_press(move |s: &mut Ui, tx: &mut Tx| {
+            s.change(|config| config.rules.tile_layout = layout, tx);
+        })
 }
 
 /// Four windows on a monitor, placed the way the layout places them.
@@ -178,7 +161,7 @@ fn preview(layout: TileLayout, lit: bool) -> El {
 mod tests {
     use super::*;
     use crate::app::tests::{click, open, press, sent};
-    use crate::backend::{Features, SystemInfo, UiCommand, UiEvent};
+    use crate::backend::UiCommand;
     use crate::scenes;
     use rune::Key;
 
@@ -217,26 +200,9 @@ mod tests {
     }
 
     #[test]
-    fn arranging_is_blocked_without_a_window_or_support() {
+    fn arranging_is_blocked_without_a_window() {
         let (mut rt, end) = open(TALL, scenes::queue_empty);
         click(&mut rt, "arrange");
-        assert_eq!(sent(&end), []);
-
-        let (mut rt, end) = open(TALL, |s| {
-            scenes::queue_finished(s);
-            let features = Features {
-                simulated: true,
-                tiling: false,
-                autostart: false,
-            };
-            let system = SystemInfo {
-                elevated: false,
-                features,
-            };
-            s.apply(UiEvent::System(system), 0.0);
-        });
-        click(&mut rt, "arrange");
-        click(&mut rt, "layout-cascade");
         assert_eq!(sent(&end), []);
     }
 }

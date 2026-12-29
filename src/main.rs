@@ -1,4 +1,4 @@
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Holds Roblox's single-instance lock so every launch opens its own window, and manages those
 //! windows.
 
@@ -13,14 +13,14 @@ mod error;
 mod instance;
 mod log_view;
 mod logging;
-#[cfg(any(test, debug_assertions, not(windows)))]
+#[cfg(any(test, feature = "scenes"))]
 mod mock_backend;
 mod motion;
 mod platform;
 mod queue;
 mod redact;
 mod rows;
-#[cfg(any(test, debug_assertions))]
+#[cfg(any(test, feature = "scenes"))]
 mod scenes;
 mod state;
 mod theme;
@@ -34,13 +34,12 @@ use crate::app::NAME;
 use crate::cli::Start;
 use crate::engine::Engine;
 use crate::logging::LogRing;
-use crate::platform::Claim;
+use crate::platform::{Claim, WindowsBackend};
 use crate::queue::CancelFlag;
 use crate::state::{Modal, Page, Ui};
 use crate::tray::TrayCommand;
 use rune::{App, AppHandle, QuitReason};
 use std::panic;
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::thread;
 use std::time::Duration;
@@ -50,7 +49,7 @@ use tracing::{info, warn};
 const QUIT_PATIENCE: Duration = Duration::from_secs(3);
 
 fn main() -> ExitCode {
-    #[cfg(debug_assertions)]
+    #[cfg(feature = "scenes")]
     if rune::is_headless() {
         scenes::render();
         return ExitCode::SUCCESS;
@@ -104,7 +103,6 @@ fn run(hidden: bool, page: Page, log: LogRing) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     rune::set_app_id("io.github.zewj.multiroblox");
-    #[cfg(windows)]
     rune::set_app_icon_resource(1);
 
     let app = App::new(app::spec()).args([]);
@@ -115,7 +113,7 @@ fn run(hidden: bool, page: Page, log: LogRing) -> ExitCode {
     let hidden = hidden || config.behaviour.start_minimized;
     let wake = window.clone();
     let worker = worker::start(
-        move || backend(Some(settings)),
+        move || WindowsBackend::new(Some(settings)),
         loaded,
         log,
         move || wake.wake(),
@@ -212,7 +210,8 @@ fn doctor(log: LogRing) -> ExitCode {
     let mut loaded = config::load(&config::file());
     // Otherwise the startup entry would move to this copy. The report shows what is really set.
     loaded.config.behaviour.start_with_windows = false;
-    let report = Engine::new(backend(None), loaded, log, CancelFlag::default()).survey();
+    let backend = WindowsBackend::new(None);
+    let report = Engine::new(backend, loaded, log, CancelFlag::default()).survey();
 
     let path = config::folder().join("doctor-report.txt");
     let place = path.display().to_string();
@@ -225,17 +224,6 @@ fn doctor(log: LogRing) -> ExitCode {
         platform::show_message(NAME, &format!("The report is saved as\n{place}"));
     }
     ExitCode::SUCCESS
-}
-
-#[cfg(windows)]
-fn backend(settings: Option<PathBuf>) -> platform::WindowsBackend {
-    platform::WindowsBackend::new(settings)
-}
-
-/// Roblox only runs on Windows, so elsewhere the app is a preview with simulated clients.
-#[cfg(not(windows))]
-fn backend(_: Option<PathBuf>) -> mock_backend::MockBackend {
-    mock_backend::MockBackend::preview()
 }
 
 #[cfg(test)]
