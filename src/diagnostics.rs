@@ -435,7 +435,7 @@ mod tests {
                 link: "roblox://placeId=9988776655&linkCode=5550199".into(),
             }],
             client: Player {
-                exe: Some(PathBuf::from(HOME).join("Custom.exe")),
+                exe: Some(PathBuf::from(format!(r"{HOME}\Custom.exe"))),
                 use_protocol_handler: true,
             },
             ..Config::default()
@@ -443,7 +443,7 @@ mod tests {
         config.put_profile(Profile {
             alias: "Secret farm".into(),
             link: Some("roblox://placeId=9988776655&linkCode=5550199".into()),
-            exe: Some(PathBuf::from(HOME).join("Farm.exe")),
+            exe: Some(PathBuf::from(format!(r"{HOME}\Farm.exe"))),
             args: "--token=ARGVALUE".into(),
             tags: vec!["hidden-tag".into()],
             notes: format!("Remember the milk {COOKIE}"),
@@ -484,7 +484,7 @@ mod tests {
             line(6, None, &format!(r#"Ran "{HOME}\a.exe""#)),
             line(7, Some(9), "Roblox #3 closed"),
         ];
-        let player = PlayerStatus::Chosen(PathBuf::from(HOME).join("Custom.exe"));
+        let player = PlayerStatus::Chosen(PathBuf::from(format!(r"{HOME}\Custom.exe")));
         report(&Facts {
             system: SystemInfo {
                 elevated: true,
