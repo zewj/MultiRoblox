@@ -78,7 +78,7 @@ fn dialog(s: &Ui, modal: &Modal, room: Room, menus: &mut Vec<El>) -> El {
         Modal::Launch(form) => launch::view(s, form, room, menus),
         Modal::EditProfile(form) => profile_editor::view(s, form, room, menus),
         Modal::DeleteProfile(id) => confirm::delete_profile(s, *id, room),
-        Modal::Inspect(id) => inspector::view(s, *id, room),
+        Modal::Inspect(open) => inspector::view(s, open, room),
         Modal::Error(error) => error_inspector::view(s, error, room),
         Modal::KillAll => confirm::kill_all(s, room),
         Modal::ResetSettings => confirm::reset_settings(s, room),

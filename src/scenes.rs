@@ -345,7 +345,7 @@ fn launch_dialog(s: &mut Ui) {
 
 fn inspector(s: &mut Ui) {
     instances_populated(s);
-    s.modal = Some(Modal::Inspect(1));
+    s.inspect(1);
 }
 
 fn error_inspector(s: &mut Ui) {

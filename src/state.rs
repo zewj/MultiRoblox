@@ -12,6 +12,7 @@ use crate::log_view::LogView;
 use crate::rows::Rows;
 use crate::toasts::Toasts;
 use crate::util;
+use crate::views::inspector::Inspection;
 use crate::views::launch::LaunchForm;
 use crate::views::profile_editor::ProfileForm;
 use crate::views::queue::RulesForm;
@@ -56,7 +57,7 @@ pub enum Modal {
     Launch(Box<LaunchForm>),
     EditProfile(Box<ProfileForm>),
     DeleteProfile(ProfileId),
-    Inspect(InstanceId),
+    Inspect(Box<Inspection>),
     Error(ErrorInfo),
     KillAll,
     ResetSettings,
@@ -192,8 +193,8 @@ impl Ui {
         redraw |= changed(&mut self.watching, new.watching);
         redraw |= changed(&mut self.batch, new.batch);
         redraw |= changed(&mut self.held, new.held);
-        if let Some(Modal::Inspect(id)) = self.modal
-            && self.rows.get(id).is_none()
+        if let Some(Modal::Inspect(open)) = &self.modal
+            && self.rows.get(open.id).is_none()
         {
             self.modal = None;
             redraw = true;
@@ -246,6 +247,12 @@ impl Ui {
     pub fn refresh(&mut self, tx: &mut Tx) {
         self.refreshing = true;
         self.send(UiCommand::Refresh, tx);
+    }
+
+    pub fn inspect(&mut self, id: InstanceId) {
+        if let Some(row) = self.rows.get(id) {
+            self.modal = Some(Modal::Inspect(Box::new(Inspection::new(&row.view))));
+        }
     }
 
     pub fn open_launch(&mut self) {
@@ -727,7 +734,7 @@ mod tests {
     fn the_inspector_closes_with_its_client() {
         let (mut s, _end) = ui();
         s.apply(snapshot(vec![client(1, InstanceState::Running)]), 0.0);
-        s.modal = Some(Modal::Inspect(1));
+        s.inspect(1);
         s.apply(snapshot(vec![client(1, InstanceState::Stopping)]), 0.0);
         assert!(s.modal.is_some());
         s.apply(snapshot(Vec::new()), 0.0);
